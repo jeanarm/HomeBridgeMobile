@@ -1,5 +1,4 @@
-// app/(tabs)/profile.tsx
-import React, { useCallback } from "react";
+import React, { useCallback, useState } from "react";
 import {
   View,
   Text,
@@ -10,19 +9,35 @@ import {
 } from "react-native";
 import { useFocusEffect, router } from "expo-router";
 import { useMe } from "../../src/features/profiles";
+import { listBlocked, unblockUser } from "../../src/api/endpoints";
 
 export default function Profile() {
-  // Hooks must be at the top, same order every render
   const { data, isLoading, refetch } = useMe();
+  const [blocked, setBlocked] = useState<any[]>([]);
 
-  // Keep fresh when screen gains focus
   useFocusEffect(
     useCallback(() => {
       refetch();
+      (async () => {
+        try {
+          const b = await listBlocked();
+          setBlocked(Array.isArray(b) ? b : []);
+        } catch {
+          setBlocked([]);
+        }
+      })();
     }, [refetch])
   );
 
-  // Derive values with safe fallbacks (no hooks here)
+  if (isLoading) {
+    return (
+      <View className="flex-1 items-center justify-center bg-sand-50">
+        <ActivityIndicator />
+      </View>
+    );
+  }
+  if (!data) return null;
+
   const avatar = data?.avatar ?? null;
   const name = data?.display_name || "—";
   const country = data?.country_of_origin || "—";
@@ -38,14 +53,11 @@ export default function Profile() {
     .join("")
     .toUpperCase();
 
-  if (isLoading) {
-    return (
-      <View className="flex-1 items-center justify-center bg-sand-50">
-        <ActivityIndicator />
-      </View>
-    );
-  }
-  if (!data) return null;
+  const onUnblock = async (id: number) => {
+    await unblockUser(id);
+    const b = await listBlocked();
+    setBlocked(Array.isArray(b) ? b : []);
+  };
 
   return (
     <ScrollView className="flex-1 bg-sand-50" contentContainerStyle={{ padding: 20 }}>
@@ -61,21 +73,17 @@ export default function Profile() {
             <Text className="text-accent font-extrabold text-2xl">{initials}</Text>
           )}
         </View>
-
         <Text className="text-2xl font-extrabold text-ink-900 mt-3 text-center" numberOfLines={1}>
           {name}
         </Text>
-
-        {/* Country • City in teal */}
         <Text className="text-accent mt-1 text-sm text-center" numberOfLines={1}>
           {country} • {city}
         </Text>
       </View>
 
-      {/* Inline info (no white container) */}
+      {/* Info */}
       <View className="mt-8">
         <Field label="Profession" value={profession} />
-
         <Field
           label="Languages"
           value={
@@ -95,31 +103,40 @@ export default function Profile() {
             )
           }
         />
-
-        <Field
-          label="Bio"
-          value={<Text className="text-ink-900 mt-1">{bio.length ? bio : "—"}</Text>}
-        />
+        <Field label="Bio" value={<Text className="text-ink-900 mt-1">{bio || "—"}</Text>} />
       </View>
 
-      {/* Edit */}
       <Pressable
         onPress={() => router.push("/profile/edit")}
         className="mt-6 bg-primary rounded-xl py-3 items-center"
       >
         <Text className="text-white font-semibold">Edit Profile</Text>
       </Pressable>
+
+      {/* Blocked users */}
+      <View className="mt-8">
+        <Text className="text-lg font-bold text-ink-900 mb-2">Blocked Users</Text>
+        {blocked.length === 0 ? (
+          <Text className="text-ink-400">No blocked users</Text>
+        ) : (
+          blocked.map((b) => (
+            <View key={b.blocked_user.id} className="flex-row justify-between items-center mb-2">
+              <Text className="text-ink-800">{b.blocked_user.username}</Text>
+              <Pressable
+                onPress={() => onUnblock(b.blocked_user.id)}
+                className="bg-red-500 px-3 py-1 rounded"
+              >
+                <Text className="text-white">Unblock</Text>
+              </Pressable>
+            </View>
+          ))
+        )}
+      </View>
     </ScrollView>
   );
 }
 
-function Field({
-  label,
-  value,
-}: {
-  label: string;
-  value: string | React.ReactNode; // <-- use React.ReactNode instead of JSX.Element
-}) {
+function Field({ label, value }: { label: string; value: string | React.ReactNode }) {
   return (
     <View className="w-full mb-4">
       <Text className="text-ink-800 font-semibold">{label}</Text>
