@@ -1,4 +1,3 @@
-// src/api/endpoints.ts
 import { api } from "./client";
 import { z } from "zod";
 import { Conversation, Message, Paginated, Profile } from "./types";
@@ -58,7 +57,7 @@ function normalizeProfileFromMe(data: unknown) {
     const root = data as any;
     const p = root.profile || {};
     return {
-      user_id: typeof root.id === "number" ? root.id : undefined, // optional
+      user_id: typeof root.id === "number" ? root.id : undefined,
       display_name: String(p.display_name ?? root.username ?? "User"),
       country_of_origin: emptyToNull(p.country_of_origin),
       current_city: emptyToNull(p.current_city),
@@ -73,11 +72,15 @@ function normalizeProfileFromMe(data: unknown) {
   const base = obj.profile ?? obj;
   return {
     user_id:
-      typeof base.user_id === "number" ? base.user_id :
-      typeof obj.id === "number" ? obj.id :
-      typeof base.user === "number" ? base.user :
-      typeof base.user?.id === "number" ? base.user.id :
-      undefined,
+      typeof base.user_id === "number"
+        ? base.user_id
+        : typeof obj.id === "number"
+        ? obj.id
+        : typeof base.user === "number"
+        ? base.user
+        : typeof base.user?.id === "number"
+        ? base.user.id
+        : undefined,
     display_name: String(base.display_name ?? base.displayName ?? base.username ?? "User"),
     country_of_origin: emptyToNull(base.country_of_origin),
     current_city: emptyToNull(base.current_city),
@@ -93,11 +96,15 @@ function normalizeProfileGeneric(data: unknown) {
   const base = obj?.profile ?? obj;
   return {
     user_id:
-      typeof base.user_id === "number" ? base.user_id :
-      typeof obj?.id === "number" ? obj.id :
-      typeof base.user === "number" ? base.user :
-      typeof base.user?.id === "number" ? base.user.id :
-      undefined,
+      typeof base.user_id === "number"
+        ? base.user_id
+        : typeof obj?.id === "number"
+        ? obj.id
+        : typeof base.user === "number"
+        ? base.user
+        : typeof base.user?.id === "number"
+        ? base.user.id
+        : undefined,
     display_name: String(base.display_name ?? base.displayName ?? base.username ?? "User"),
     country_of_origin: emptyToNull(base.country_of_origin),
     current_city: emptyToNull(base.current_city),
@@ -131,7 +138,6 @@ export async function authMe() {
 export async function me() {
   const { data } = await api.get("/api/profiles/me/");
   const normalized = normalizeProfileFromMe(data);
-  // use looser schema for /me (user_id optional)
   return expect(ProfileLoose, normalized, "me");
 }
 export async function updateMe(body: any) {
@@ -152,7 +158,6 @@ export async function listProfiles(params: Record<string, any>) {
   if (paged.success) return paged.data.results;
 
   if (Array.isArray(data)) {
-    // normalize each and validate against full Profile (requires user_id)
     const normalized = data.map((item) => normalizeProfileGeneric(item));
     const arr = z.array(Profile).safeParse(normalized);
     if (arr.success) return arr.data;
@@ -195,6 +200,24 @@ export async function markRead(cid: string) {
 export async function startConversation(user_id: number) {
   const { data } = await api.post("/api/conversations/", { user_id });
   return expect(Conversation, data, "startConversation");
+}
+
+/* ---------- Blocks / Reports ---------- */
+export async function listBlocked() {
+  const { data } = await api.get("/api/blocks/");
+  return data; // already in usable shape
+}
+export async function blockUser(user_id: number) {
+  const { data } = await api.post("/api/blocks/", { user_id });
+  return data;
+}
+export async function unblockUser(user_id: number) {
+  const { data } = await api.delete(`/api/blocks/${user_id}/`);
+  return data;
+}
+export async function reportUser(user_id: number, reason: string, details?: string) {
+  const { data } = await api.post("/api/reports/", { reported_user_id: user_id, reason, details });
+  return data;
 }
 
 /* ---------- Password reset ---------- */

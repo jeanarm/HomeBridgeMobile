@@ -42,6 +42,11 @@ export default function DiscoveryScreen() {
   const [loadingMe, setLoadingMe] = useState(true);
 
   const [query, setQuery] = useState("");
+  const [country, setCountry] = useState("");
+  const [city, setCity] = useState("");
+  const [profession, setProfession] = useState("");
+  const [language, setLanguage] = useState("");
+
   const dQuery = useDebounce(query, 350);
 
   const [items, setItems] = useState<MiniProfile[]>([]);
@@ -68,7 +73,9 @@ export default function DiscoveryScreen() {
         if (alive) setLoadingMe(false);
       }
     })();
-    return () => { alive = false; };
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const scoreProfile = (p: MiniProfile, meP: MyProfile | null) => {
@@ -92,6 +99,10 @@ export default function DiscoveryScreen() {
       try {
         const params: Record<string, any> = {};
         if (dQuery.trim()) params.q = dQuery.trim();
+        if (country.trim()) params.country = country.trim();
+        if (city.trim()) params.city = city.trim();
+        if (profession.trim()) params.profession = profession.trim();
+        if (language.trim()) params.language = language.trim();
 
         const data = await listProfiles(params);
         const withoutMe = data.filter((p: any) => p.user_id !== myProfile?.user_id);
@@ -113,15 +124,21 @@ export default function DiscoveryScreen() {
         if (alive) setLoadingList(false);
       }
     })();
-    return () => { alive = false; };
-  }, [dQuery, myProfile?.country_of_origin, myProfile?.current_city, myProfile?.user_id]);
+    return () => {
+      alive = false;
+    };
+  }, [dQuery, country, city, profession, language, myProfile?.user_id]);
 
   const Header = useMemo(() => {
     const name = truncate(myProfile?.display_name || myProfile?.username || "Friend", 28);
     const co = myProfile?.country_of_origin || "—";
     const ci = myProfile?.current_city || "—";
     const initials = (myProfile?.display_name || myProfile?.username || "?")
-      .split(" ").map((s) => s.charAt(0)).slice(0, 2).join("").toUpperCase();
+      .split(" ")
+      .map((s) => s.charAt(0))
+      .slice(0, 2)
+      .join("")
+      .toUpperCase();
 
     return (
       <View>
@@ -131,9 +148,11 @@ export default function DiscoveryScreen() {
           end={{ x: 1, y: 1 }}
           className="px-5 pt-6 pb-6 rounded-b-[28px]"
         >
-          {/* centered avatar */}
           <View className="items-center mb-3">
-            <View className="h-18 w-18 rounded-full bg-accent/15 items-center justify-center overflow-hidden border border-accent/20" style={{ width: 72, height: 72, borderRadius: 36 }}>
+            <View
+              className="h-18 w-18 rounded-full bg-accent/15 items-center justify-center overflow-hidden border border-accent/20"
+              style={{ width: 72, height: 72, borderRadius: 36 }}
+            >
               {myProfile?.avatar ? (
                 <Image source={{ uri: myProfile.avatar }} style={{ width: "100%", height: "100%" }} />
               ) : (
@@ -141,8 +160,6 @@ export default function DiscoveryScreen() {
               )}
             </View>
           </View>
-
-          {/* centered name & meta */}
           <Text className="text-[28px] leading-8 font-extrabold text-ink-900 text-center" numberOfLines={1}>
             Hi, {name} 👋
           </Text>
@@ -156,7 +173,7 @@ export default function DiscoveryScreen() {
             <TextInput
               value={query}
               onChangeText={setQuery}
-              placeholder="Search by country, city, profession or language…"
+              placeholder="Search by keyword…"
               placeholderTextColor="#9CA3AF"
               className="ml-2 flex-1 text-ink-900"
               returnKeyType="search"
@@ -167,12 +184,39 @@ export default function DiscoveryScreen() {
               </Pressable>
             )}
           </View>
-        </LinearGradient>
 
+          {/* Filters */}
+          <View className="mt-3 flex-row flex-wrap gap-2">
+            <TextInput
+              value={country}
+              onChangeText={setCountry}
+              placeholder="Country"
+              className="flex-1 min-w-[45%] bg-white border border-sand-200 rounded-full px-3 py-2"
+            />
+            <TextInput
+              value={city}
+              onChangeText={setCity}
+              placeholder="City"
+              className="flex-1 min-w-[45%] bg-white border border-sand-200 rounded-full px-3 py-2"
+            />
+            <TextInput
+              value={profession}
+              onChangeText={setProfession}
+              placeholder="Profession"
+              className="flex-1 min-w-[45%] bg-white border border-sand-200 rounded-full px-3 py-2"
+            />
+            <TextInput
+              value={language}
+              onChangeText={setLanguage}
+              placeholder="Language"
+              className="flex-1 min-w-[45%] bg-white border border-sand-200 rounded-full px-3 py-2"
+            />
+          </View>
+        </LinearGradient>
         <View className="h-3" />
       </View>
     );
-  }, [myProfile, query]);
+  }, [myProfile, query, country, city, profession, language]);
 
   return (
     <SafeAreaView className="flex-1 bg-sand-50">
@@ -186,9 +230,9 @@ export default function DiscoveryScreen() {
       ) : errorText ? (
         <>
           {Header}
-        <View className="flex-1 items-center justify-center px-8">
-          <Text className="text-center text-ink-500">{errorText}</Text>
-        </View>
+          <View className="flex-1 items-center justify-center px-8">
+            <Text className="text-center text-ink-500">{errorText}</Text>
+          </View>
         </>
       ) : (
         <FlatList
@@ -198,18 +242,15 @@ export default function DiscoveryScreen() {
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
           ItemSeparatorComponent={() => <View className="h-3" />}
           renderItem={({ item }) => <Card p={item} />}
-          keyboardShouldPersistTaps="handled"
+          keyboardShouldPersistTaps="always"
+          keyboardDismissMode="none"
           ListEmptyComponent={
             <View className="mt-10 items-center">
-              <Text className="text-ink-400">No people found. Try different keywords.</Text>
+              <Text className="text-ink-400">No people found. Try different filters.</Text>
             </View>
           }
         />
       )}
-
-      {/* ambient blobs */}
-      <View className="absolute -bottom-12 -right-10 h-40 w-40 rounded-full bg-accent/10" />
-      <View className="absolute -top-10 -left-12 h-48 w-48 rounded-full bg-primary/5" />
     </SafeAreaView>
   );
 }
@@ -218,7 +259,11 @@ function Card({ p }: { p: MiniProfile }) {
   const [starting, setStarting] = useState(false);
 
   const initials = (p.display_name || "?")
-    .split(" ").map((s) => s.charAt(0)).slice(0, 2).join("").toUpperCase();
+    .split(" ")
+    .map((s) => s.charAt(0))
+    .slice(0, 2)
+    .join("")
+    .toUpperCase();
 
   const onMessage = async () => {
     try {
@@ -233,7 +278,6 @@ function Card({ p }: { p: MiniProfile }) {
   return (
     <View className="bg-white rounded-3xl px-4 py-4 border border-sand-200 shadow-sm">
       <View className="flex-row items-center">
-        {/* avatar */}
         <View className="h-12 w-12 rounded-full bg-accent/15 items-center justify-center overflow-hidden mr-3 border border-accent/20">
           {p.avatar ? (
             <Image source={{ uri: p.avatar }} style={{ width: "100%", height: "100%" }} />
@@ -241,31 +285,24 @@ function Card({ p }: { p: MiniProfile }) {
             <Text className="text-accent font-bold">{initials}</Text>
           )}
         </View>
-
-        {/* text */}
         <View className="flex-1 pr-3">
           <Text className="text-ink-900 font-semibold text-[16px]" numberOfLines={1}>
             {truncate(p.display_name, 32)}
           </Text>
-
           <Text className="text-accent text-xs mt-0.5" numberOfLines={1}>
             {(p.country_of_origin || "—") + (p.current_city ? ` • ${p.current_city}` : "")}
           </Text>
-
           {p.profession ? (
             <Text className="text-ink-500 text-xs mt-0.5" numberOfLines={1}>
               {p.profession}
             </Text>
           ) : null}
-
           {p.languages?.length ? (
             <Text className="text-accent/80 text-[10px] mt-0.5" numberOfLines={1}>
               {p.languages.join(", ")}
             </Text>
           ) : null}
         </View>
-
-        {/* CTA */}
         <Pressable
           onPress={onMessage}
           disabled={starting}
