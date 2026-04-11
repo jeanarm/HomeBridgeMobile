@@ -18,6 +18,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { conversations, blockUser, reportUser } from "../../src/api/endpoints";
 import { router, useFocusEffect } from "expo-router";
 import { Swipeable } from "react-native-gesture-handler";
+import { useT } from "../../src/i18n";
 
 type Conversation = {
   id: string;
@@ -33,25 +34,18 @@ type Conversation = {
 };
 
 const truncate = (s: string | undefined | null, max = 40) =>
-  s ? (s.length > max ? s.slice(0, max - 1) + "…" : s) : "";
+  s ? (s.length > max ? s.slice(0, max - 1) + "\u2026" : s) : "";
 
 function initialsFrom(name?: string) {
   if (!name) return "?";
-  return name
-    .split(" ")
-    .map((s) => s.charAt(0))
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  return name.split(" ").map((s) => s.charAt(0)).slice(0, 2).join("").toUpperCase();
 }
 
 function timeAgo(iso?: string | null) {
   if (!iso) return "";
   const then = new Date(iso).getTime();
   const diff = Math.max(0, Date.now() - then);
-  const m = 60_000,
-    h = 60 * m,
-    d = 24 * h;
+  const m = 60_000, h = 60 * m, d = 24 * h;
   if (diff < 60_000) return "now";
   if (diff < 60 * m) return `${Math.floor(diff / m)}m`;
   if (diff < 24 * h) return `${Math.floor(diff / h)}h`;
@@ -59,6 +53,7 @@ function timeAgo(iso?: string | null) {
 }
 
 export default function MessagesScreen() {
+  const { t } = useT();
   const qc = useQueryClient();
 
   const { data, isLoading, isFetching, refetch } = useQuery({
@@ -84,24 +79,22 @@ export default function MessagesScreen() {
         colors={["#FFF7EE", "#E6F7F9"]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        className="px-5 pt-6 pb-5 rounded-b-[28px]"
+        className="px-5 pt-4 pb-5 rounded-b-[28px]"
       >
         <View className="flex-row items-center justify-between">
-          <Text className="text-[28px] leading-8 font-extrabold text-ink-900">
-            Conversations
-          </Text>
-          <View className="h-9 w-9 rounded-full bg-white/90 items-center justify-center border border-sand-200">
-            <Ionicons
-              name="chatbubble-ellipses-outline"
-              size={18}
-              color="#0FA3B1"
-            />
+          <View>
+            <Text className="text-[28px] leading-9 font-extrabold text-ink-900">
+              {t("messages.title")}
+            </Text>
+            <Text className="text-ink-500 mt-0.5 text-sm">{t("messages.subtitle")}</Text>
+          </View>
+          <View className="h-11 w-11 rounded-full bg-white/90 items-center justify-center border border-sand-200 shadow-sm">
+            <Ionicons name="chatbubble-ellipses-outline" size={20} color="#0FA3B1" />
           </View>
         </View>
-        <Text className="text-ink-500 mt-1">Catch up with people you’ve met</Text>
       </LinearGradient>
     ),
-    []
+    [t]
   );
 
   if (isLoading) {
@@ -109,7 +102,7 @@ export default function MessagesScreen() {
       <SafeAreaView className="flex-1 bg-sand-50">
         {Header}
         <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" />
+          <ActivityIndicator size="large" color="#0FA3B1" />
         </View>
       </SafeAreaView>
     );
@@ -122,7 +115,10 @@ export default function MessagesScreen() {
         keyExtractor={(c) => c.id}
         ListHeaderComponent={Header}
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
-        ItemSeparatorComponent={() => <View className="h-3" />}
+        ItemSeparatorComponent={MsgSeparator}
+        removeClippedSubviews
+        maxToRenderPerBatch={10}
+        windowSize={7}
         refreshControl={
           <RefreshControl
             refreshing={isFetching}
@@ -132,9 +128,13 @@ export default function MessagesScreen() {
         }
         renderItem={({ item }) => <ConversationRow c={item} />}
         ListEmptyComponent={
-          <View className="mt-10 items-center px-8">
-            <Text className="text-ink-400 text-center">
-              No conversations yet. Start one from Discovery!
+          <View className="mt-16 items-center px-8">
+            <View className="h-16 w-16 rounded-full bg-accent/10 items-center justify-center mb-4">
+              <Ionicons name="chatbubbles-outline" size={28} color="#0FA3B1" />
+            </View>
+            <Text className="text-ink-900 font-semibold text-base mb-1">{t("messages.empty")}</Text>
+            <Text className="text-ink-400 text-center text-sm">
+              {t("messages.emptyHint")}
             </Text>
           </View>
         }
@@ -143,57 +143,60 @@ export default function MessagesScreen() {
   );
 }
 
+function MsgSeparator() {
+  return <View style={{ height: 10 }} />;
+}
+
 function ConversationRow({ c }: { c: Conversation }) {
+  const { t } = useT();
   const qc = useQueryClient();
   const name = c.other_user.display_name || c.other_user.username;
   const initials = initialsFrom(name);
   const preview = truncate(c.last_message_preview, 48);
+  const hasUnread = c.unread_count > 0;
 
   const onOpen = () => router.push(`/chat/${c.id}`);
 
-  // report modal state
   const [reportModalVisible, setReportModalVisible] = useState(false);
   const [reportReason, setReportReason] = useState("");
 
   const onBlock = async () => {
-    Alert.alert("Block User", `Block ${name}?`, [
-      { text: "Cancel", style: "cancel" },
+    Alert.alert(t("messages.blockUser"), `Block ${name}?`, [
+      { text: t("messages.cancel"), style: "cancel" },
       {
-        text: "Block",
+        text: t("messages.block"),
         style: "destructive",
         onPress: async () => {
           await blockUser(c.other_user.id);
           await qc.invalidateQueries({ queryKey: ["conversations"] });
           await qc.invalidateQueries({ queryKey: ["blocked"] });
-          Alert.alert("User blocked ✅");
+          Alert.alert(t("messages.done"), t("messages.blocked"));
         },
       },
     ]);
   };
 
-  const onReport = () => {
-    setReportModalVisible(true);
-  };
+  const onReport = () => setReportModalVisible(true);
 
   const submitReport = async () => {
     if (!reportReason.trim()) {
-      Alert.alert("Please enter a reason");
+      Alert.alert(t("messages.reportReasonRequired"));
       return;
     }
     await reportUser(c.other_user.id, reportReason.trim());
     setReportModalVisible(false);
     setReportReason("");
-    Alert.alert("Report submitted ✅");
+    Alert.alert(t("messages.done"), t("messages.reportSuccess"));
   };
 
   const renderLeft = () => (
     <Pressable
       onPress={onReport}
-      className="flex-1 bg-orange-500 justify-center px-6"
+      className="flex-1 bg-warn justify-center px-5 rounded-l-2xl"
     >
       <View className="flex-row items-center">
-        <Ionicons name="alert-circle" size={20} color="white" />
-        <Text className="text-white font-semibold ml-2">Report</Text>
+        <Ionicons name="flag-outline" size={18} color="white" />
+        <Text className="text-white font-semibold ml-2 text-sm">{t("messages.report")}</Text>
       </View>
     </Pressable>
   );
@@ -201,11 +204,11 @@ function ConversationRow({ c }: { c: Conversation }) {
   const renderRight = () => (
     <Pressable
       onPress={onBlock}
-      className="flex-1 bg-red-600 justify-center px-6 items-end"
+      className="flex-1 bg-danger justify-center px-5 items-end rounded-r-2xl"
     >
       <View className="flex-row items-center">
-        <Ionicons name="close-circle" size={20} color="white" />
-        <Text className="text-white font-semibold ml-2">Block</Text>
+        <Text className="text-white font-semibold mr-2 text-sm">{t("messages.block")}</Text>
+        <Ionicons name="ban-outline" size={18} color="white" />
       </View>
     </Pressable>
   );
@@ -215,31 +218,26 @@ function ConversationRow({ c }: { c: Conversation }) {
       <Swipeable renderLeftActions={renderLeft} renderRightActions={renderRight}>
         <Pressable
           onPress={onOpen}
-          className="bg-white rounded-3xl px-4 py-4 border border-sand-200 shadow-sm active:opacity-90"
+          className={`bg-white rounded-2xl px-4 py-3.5 border ${hasUnread ? "border-accent/30" : "border-sand-200"} shadow-sm`}
+          style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
         >
           <View className="flex-row items-center">
-            <View className="h-12 w-12 rounded-full bg-accent/15 items-center justify-center overflow-hidden mr-3 border border-accent/20">
+            <View className={`h-13 w-13 rounded-full items-center justify-center overflow-hidden mr-3 border-2 ${hasUnread ? "border-accent/40 bg-accent/15" : "border-sand-200 bg-sand-100"}`} style={{ width: 52, height: 52, borderRadius: 26 }}>
               {c.other_user?.avatar ? (
-                <Image
-                  source={{ uri: c.other_user.avatar }}
-                  style={{ width: "100%", height: "100%" }}
-                />
+                <Image source={{ uri: c.other_user.avatar }} style={{ width: "100%", height: "100%" }} />
               ) : (
-                <Text className="text-accent font-bold">{initials}</Text>
+                <Text className={`font-bold ${hasUnread ? "text-accent" : "text-ink-400"}`}>{initials}</Text>
               )}
             </View>
-            <View className="flex-1 pr-3">
+            <View className="flex-1 pr-2">
               <View className="flex-row items-center justify-between">
-                <View className="flex-row items-center">
+                <View className="flex-row items-center flex-1">
                   <Text
-                    className="text-ink-900 font-semibold text-[16px]"
+                    className={`text-[15px] ${hasUnread ? "font-bold text-ink-900" : "font-semibold text-ink-700"}`}
                     numberOfLines={1}
                   >
                     {truncate(name, 28)}
                   </Text>
-                  {c.unread_count > 0 && (
-                    <View className="ml-2 h-2 w-2 rounded-full bg-accent" />
-                  )}
                 </View>
                 <Text className="text-ink-300 text-[11px] ml-2">
                   {timeAgo(c.last_message_at)}
@@ -247,16 +245,16 @@ function ConversationRow({ c }: { c: Conversation }) {
               </View>
               {preview ? (
                 <Text
-                  className="text-ink-500 text-[12px] mt-0.5"
+                  className={`text-[13px] mt-0.5 ${hasUnread ? "text-ink-700" : "text-ink-400"}`}
                   numberOfLines={1}
                 >
                   {preview}
                 </Text>
               ) : null}
             </View>
-            {c.unread_count > 0 && (
-              <View className="min-w-[22px] h-[22px] px-1.5 rounded-full bg-primary items-center justify-center ml-1">
-                <Text className="text-white text-[11px] font-semibold">
+            {hasUnread && (
+              <View className="min-w-[24px] h-[24px] px-2 rounded-full bg-accent items-center justify-center ml-1">
+                <Text className="text-white text-[11px] font-bold">
                   {c.unread_count}
                 </Text>
               </View>
@@ -265,29 +263,41 @@ function ConversationRow({ c }: { c: Conversation }) {
         </Pressable>
       </Swipeable>
 
-      {/* Report modal */}
       {reportModalVisible && (
         <Modal transparent animationType="fade">
-          <View className="flex-1 bg-black/50 justify-center items-center px-6">
-            <View className="bg-white p-5 rounded-xl w-full">
-              <Text className="font-semibold text-lg mb-3">Report {name}</Text>
+          <Pressable
+            className="flex-1 bg-black/50 justify-center items-center px-6"
+            onPress={() => setReportModalVisible(false)}
+          >
+            <Pressable className="bg-white p-6 rounded-2xl w-full" onPress={() => {}}>
+              <Text className="font-bold text-lg text-ink-900 mb-1">Report {name}</Text>
+              <Text className="text-ink-500 text-sm mb-4">{t("messages.reportHint")}</Text>
               <TextInput
                 value={reportReason}
                 onChangeText={setReportReason}
-                placeholder="Reason (spam, harassment, etc)"
-                className="border border-sand-300 rounded px-3 py-2 mb-4"
+                placeholder={t("messages.reportPlaceholder")}
+                placeholderTextColor="#9CA3AF"
+                className="border border-sand-200 rounded-xl px-4 py-3 mb-5 text-ink-900"
                 multiline
+                numberOfLines={3}
+                textAlignVertical="top"
               />
               <View className="flex-row justify-end gap-3">
-                <Pressable onPress={() => setReportModalVisible(false)}>
-                  <Text className="text-ink-500">Cancel</Text>
+                <Pressable
+                  onPress={() => setReportModalVisible(false)}
+                  className="px-5 py-2.5 rounded-xl"
+                >
+                  <Text className="text-ink-500 font-medium">{t("messages.cancel")}</Text>
                 </Pressable>
-                <Pressable onPress={submitReport}>
-                  <Text className="text-red-600 font-semibold">Report</Text>
+                <Pressable
+                  onPress={submitReport}
+                  className="bg-danger px-5 py-2.5 rounded-xl"
+                >
+                  <Text className="text-white font-semibold">{t("messages.report")}</Text>
                 </Pressable>
               </View>
-            </View>
-          </View>
+            </Pressable>
+          </Pressable>
         </Modal>
       )}
     </>

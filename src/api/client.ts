@@ -31,7 +31,7 @@ api.interceptors.response.use(
           const refresh = await SecureStore.getItemAsync("refresh");
           if (!refresh) return null;
           try {
-            const { data } = await axios.post(`${BASE_URL}/api/auth/token/refresh/`, { refresh });
+            const { data } = await axios.post(`${BASE_URL}/api/auth/refresh/`, { refresh });
             await SecureStore.setItemAsync("access", data.access);
             return data.access as string;
           } catch {

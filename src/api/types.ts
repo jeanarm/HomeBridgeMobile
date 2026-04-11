@@ -59,7 +59,7 @@ export const Conversation = z.object({
   created_at: z.string(),
   last_message_at: z.string().nullable(),
   unread_count: z.number(),
-  last_message_preview: z.string().optional(),
+  last_message_preview: z.string().nullable().optional(),
 }).passthrough();
 
 /* ---------- message ---------- */

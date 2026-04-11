@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from "react";
-import { useLocalSearchParams } from "expo-router";
+import { useLocalSearchParams, router } from "expo-router";
 import {
   View, FlatList, Text, TextInput, Pressable, KeyboardAvoidingView, Platform,
-  ActivityIndicator, LayoutChangeEvent, Image,
+  ActivityIndicator, Image, StyleSheet,
 } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
 import { useMarkRead, useMessages, useSendMessage } from "../../src/features/messaging";
 import { authMe } from "../../src/api/endpoints";
 import { useQueryClient } from "@tanstack/react-query";
+import { useT } from "../../src/i18n";
 
 type Msg = {
   id: string;
@@ -39,10 +41,12 @@ function formatMessageTime(iso: string): string {
 }
 
 export default function ChatScreen() {
+  const { t } = useT();
   const { cid } = useLocalSearchParams<{ cid: string }>();
   const insets = useSafeAreaInsets();
   const qc = useQueryClient();
   const listRef = useRef<FlatList<Msg>>(null);
+  const hasScrolledRef = useRef(false);
 
   const { data: rawData, isLoading } = useMessages(String(cid));
   const { mutate: mark } = useMarkRead(String(cid));
@@ -51,9 +55,7 @@ export default function ChatScreen() {
   const [myId, setMyId] = useState<number | null>(null);
   const [myUsername, setMyUsername] = useState<string>("");
   const [text, setText] = useState("");
-  const [inputH, setInputH] = useState(60);
 
-  // who am I? (id + username)
   useEffect(() => {
     let alive = true;
     (async () => {
@@ -67,7 +69,6 @@ export default function ChatScreen() {
     return () => { alive = false; };
   }, []);
 
-  // mark read & refresh counters
   useEffect(() => {
     if (!cid) return;
     mark();
@@ -89,27 +90,35 @@ export default function ChatScreen() {
 
   const title = useMemo<string>(() => {
     const ou = otherUser;
-    return (ou?.display_name || ou?.username || "Conversation") as string;
-  }, [otherUser]);
+    return (ou?.display_name || ou?.username || t("chat.title")) as string;
+  }, [otherUser, t]);
 
-  const onBarLayout = (e: LayoutChangeEvent) => {
-    const h = Math.max(56, Math.round(e.nativeEvent.layout.height));
-    if (h !== inputH) setInputH(h);
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(tabs)/messages");
   };
-  const scrollToEnd = () => listRef.current?.scrollToEnd({ animated: true });
 
   const onSend = async () => {
-    const t = text.trim();
-    if (!t || sending) return;
+    const body = text.trim();
+    if (!body || sending) return;
     setText("");
     try {
-      await send(t);
-      setTimeout(scrollToEnd, 50);
+      await send(body);
       qc.invalidateQueries({ queryKey: ["conversations"] });
+      // Scroll to bottom after sending
+      setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 100);
     } catch {}
   };
 
-  const renderItem = ({ item }: { item: Msg }) => {
+  // Scroll to bottom on first load
+  const handleContentSizeChange = useCallback(() => {
+    if (msgs.length > 0) {
+      listRef.current?.scrollToEnd({ animated: hasScrolledRef.current });
+      hasScrolledRef.current = true;
+    }
+  }, [msgs.length]);
+
+  const renderItem = useCallback(({ item }: { item: Msg }) => {
     const mine = isMine(item);
     const when = formatMessageTime(item.created_at);
     const s = item.sender;
@@ -117,98 +126,204 @@ export default function ChatScreen() {
     const initials = getInitials(sName);
 
     return (
-      <View className={`mb-3 px-2 ${mine ? "items-end" : "items-start"}`}>
-        <View className={`flex-row ${mine ? "flex-row-reverse" : "flex-row"} items-end max-w-[85%]`}>
+      <View style={[st.msgRow, mine ? st.msgRowMine : st.msgRowOther]}>
+        <View style={[st.bubbleRow, mine && st.bubbleRowMine]}>
           {!mine && (
-            <View className="h-8 w-8 rounded-full bg-orange-500/20 items-center justify-center overflow-hidden mr-2 border border-orange-500/30">
+            <View style={st.senderAvatar}>
               {s?.avatar ? (
-                <Image source={{ uri: s.avatar }} style={{ width: "100%", height: "100%" }} />
+                <Image source={{ uri: s.avatar }} style={st.avatarImg} />
               ) : (
-                <Text className="text-orange-600 font-bold text-xs">{initials}</Text>
+                <Text style={st.avatarText}>{initials}</Text>
               )}
             </View>
           )}
-          <View
-            className={`px-3 py-2 rounded-2xl ${mine ? "bg-teal-500" : "bg-orange-500"}`}
-            style={{ borderTopLeftRadius: mine ? 16 : 6, borderTopRightRadius: mine ? 6 : 16 }}
-          >
-            <Text className="text-white">{item.body}</Text>
+          <View style={[st.bubble, mine ? st.bubbleMine : st.bubbleOther]}>
+            <Text style={[st.bubbleText, mine ? st.bubbleTextMine : st.bubbleTextOther]}>
+              {item.body}
+            </Text>
           </View>
         </View>
         {when ? (
-          <Text className={`text-xs text-black mt-1 ${mine ? "text-right" : "text-left"} ${!mine ? "ml-10" : ""}`}>
+          <Text style={[st.timestamp, mine ? st.timestampMine : st.timestampOther]}>
             {when}
           </Text>
         ) : null}
       </View>
     );
-  };
+  }, [isMine]);
 
   return (
-    <SafeAreaView className="flex-1 bg-sand-50">
-      <LinearGradient colors={["#FFF7EE", "#E6F7F9"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} className="px-5 pb-4 pt-2">
-        <View className="flex-row items-center">
-          {otherUser && (
-            <View className="h-10 w-10 rounded-full bg-orange-500/20 items-center justify-center overflow-hidden mr-3 border border-orange-500/30">
-              {otherUser.avatar ? (
-                <Image source={{ uri: otherUser.avatar }} style={{ width: "100%", height: "100%" }} />
-              ) : (
-                <Text className="text-orange-600 font-bold text-sm">
-                  {getInitials(otherUser.display_name || otherUser.username)}
-                </Text>
-              )}
-            </View>
-          )}
-          <View className="flex-1">
-            <Text className="text-[18px] font-bold text-ink-900" numberOfLines={1}>{title}</Text>
-            <Text className="text-ink-500 text-xs mt-0.5">Messages are private</Text>
+    <SafeAreaView style={{ flex: 1, backgroundColor: "#FFF7EE" }} edges={["top", "left", "right"]}>
+      {/* Header */}
+      <LinearGradient
+        colors={["#FFF7EE", "#E6F7F9"]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={st.header}
+      >
+        <Pressable
+          onPress={goBack}
+          hitSlop={12}
+          style={({ pressed }) => [st.backBtn, { opacity: pressed ? 0.7 : 1 }]}
+        >
+          <Ionicons name="chevron-back" size={20} color="#0FA3B1" />
+        </Pressable>
+        {otherUser && (
+          <View style={st.headerAvatar}>
+            {otherUser.avatar ? (
+              <Image source={{ uri: otherUser.avatar }} style={st.avatarImg} />
+            ) : (
+              <Text style={{ color: "#FF6B3D", fontWeight: "700", fontSize: 14 }}>
+                {getInitials(otherUser.display_name || otherUser.username)}
+              </Text>
+            )}
+          </View>
+        )}
+        <View style={{ flex: 1 }}>
+          <Text style={st.headerTitle} numberOfLines={1}>{title}</Text>
+          <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+            <Ionicons name="lock-closed" size={10} color="#9CA3AF" />
+            <Text style={st.headerSub}>{t("chat.e2e")}</Text>
           </View>
         </View>
       </LinearGradient>
 
+      {/* Messages + Input */}
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.select({ ios: "padding", android: "height" })}
         keyboardVerticalOffset={insets.top + 8}
       >
         {isLoading ? (
-          <View className="flex-1 items-center justify-center"><ActivityIndicator /></View>
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <ActivityIndicator color="#0FA3B1" />
+          </View>
+        ) : msgs.length === 0 ? (
+          <View style={{ flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: 32 }}>
+            <View style={st.emptyIcon}>
+              <Ionicons name="chatbubble-outline" size={24} color="#9CA3AF" />
+            </View>
+            <Text style={st.emptyText}>{t("chat.empty")}</Text>
+          </View>
         ) : (
           <FlatList
             ref={listRef}
             data={msgs}
             keyExtractor={(m) => m.id}
             renderItem={renderItem}
-            contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: inputH + 12 }}
+            contentContainerStyle={{ paddingHorizontal: 4, paddingTop: 12, paddingBottom: 8 }}
             keyboardShouldPersistTaps="handled"
-            onContentSizeChange={scrollToEnd}
-            onLayout={scrollToEnd}
+            showsVerticalScrollIndicator={false}
+            onContentSizeChange={handleContentSizeChange}
+            onLayout={handleContentSizeChange}
+            removeClippedSubviews={Platform.OS === "android"}
+            maxToRenderPerBatch={15}
+            windowSize={11}
+            initialNumToRender={20}
           />
         )}
 
-        <View onLayout={onBarLayout} className="flex-row items-center gap-2 p-3 border-t border-sand-200 bg-white">
+        {/* Input bar */}
+        <View style={[st.inputBar, { paddingBottom: Platform.OS === "ios" ? Math.max(insets.bottom, 8) : 8 }]}>
           <TextInput
-            className="flex-1 border border-sand-200 rounded-full px-4 py-3 bg-white"
+            style={st.textInput}
             value={text}
             onChangeText={setText}
-            placeholder="Type a message…"
+            placeholder={t("chat.inputPlaceholder")}
+            placeholderTextColor="#9CA3AF"
             returnKeyType="send"
             blurOnSubmit={false}
             onSubmitEditing={onSend}
+            multiline
           />
           <Pressable
             onPress={onSend}
-            hitSlop={10}
+            hitSlop={8}
             disabled={sending || !text.trim()}
-            className={`rounded-full px-4 py-3 ${sending || !text.trim() ? "bg-primary/50" : "bg-primary"}`}
+            style={({ pressed }) => [
+              st.sendBtn,
+              { backgroundColor: sending || !text.trim() ? "rgba(15,163,177,0.25)" : "#0FA3B1" },
+              pressed && text.trim() && { opacity: 0.85, transform: [{ scale: 0.93 }] },
+            ]}
           >
-            <Text className="text-white font-semibold">{sending ? "…" : "Send"}</Text>
+            <Ionicons name="send" size={16} color="white" style={{ marginLeft: 2 }} />
           </Pressable>
         </View>
       </KeyboardAvoidingView>
-
-      <View className="absolute -bottom-16 -right-14 h-40 w-40 rounded-full bg-accent/10" />
-      <View className="absolute -top-10 -left-16 h-48 w-48 rounded-full bg-primary/5" />
     </SafeAreaView>
   );
 }
+
+const st = StyleSheet.create({
+  header: {
+    flexDirection: "row", alignItems: "center",
+    paddingHorizontal: 16, paddingBottom: 12, paddingTop: 8,
+  },
+  backBtn: {
+    height: 40, width: 40, borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.9)",
+    alignItems: "center", justifyContent: "center",
+    borderWidth: 1, borderColor: "#FFE9D6", marginRight: 12,
+  },
+  headerAvatar: {
+    height: 40, width: 40, borderRadius: 20,
+    backgroundColor: "rgba(255,107,61,0.1)",
+    alignItems: "center", justifyContent: "center",
+    overflow: "hidden", marginRight: 12,
+    borderWidth: 1, borderColor: "rgba(255,107,61,0.15)",
+  },
+  headerTitle: { fontSize: 17, fontWeight: "700", color: "#0E1B2A" },
+  headerSub: { color: "#9CA3AF", fontSize: 11, marginLeft: 4 },
+  msgRow: { marginBottom: 10, paddingHorizontal: 12 },
+  msgRowMine: { alignItems: "flex-end" },
+  msgRowOther: { alignItems: "flex-start" },
+  bubbleRow: { flexDirection: "row", alignItems: "flex-end", maxWidth: "80%" },
+  bubbleRowMine: { flexDirection: "row-reverse" },
+  senderAvatar: {
+    height: 28, width: 28, borderRadius: 14,
+    backgroundColor: "rgba(255,107,61,0.1)",
+    alignItems: "center", justifyContent: "center",
+    overflow: "hidden", marginRight: 8,
+    borderWidth: 1, borderColor: "rgba(255,107,61,0.15)",
+  },
+  avatarImg: { width: "100%", height: "100%" },
+  avatarText: { color: "#FF6B3D", fontWeight: "700", fontSize: 9 },
+  bubble: { paddingHorizontal: 14, paddingVertical: 10 },
+  bubbleMine: {
+    backgroundColor: "#0FA3B1",
+    borderRadius: 18, borderBottomRightRadius: 4,
+  },
+  bubbleOther: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18, borderBottomLeftRadius: 4,
+    borderWidth: 1, borderColor: "#FFE9D6",
+  },
+  bubbleText: { fontSize: 15, lineHeight: 21 },
+  bubbleTextMine: { color: "#FFFFFF" },
+  bubbleTextOther: { color: "#0E1B2A" },
+  timestamp: { fontSize: 10, color: "#9CA3AF", marginTop: 2 },
+  timestampMine: { textAlign: "right", marginRight: 4 },
+  timestampOther: { textAlign: "left", marginLeft: 36 },
+  emptyIcon: {
+    height: 56, width: 56, borderRadius: 28,
+    backgroundColor: "rgba(15,163,177,0.06)",
+    alignItems: "center", justifyContent: "center", marginBottom: 12,
+  },
+  emptyText: { color: "#9CA3AF", textAlign: "center", fontSize: 14, lineHeight: 20 },
+  inputBar: {
+    flexDirection: "row", alignItems: "flex-end", gap: 8,
+    paddingHorizontal: 12, paddingTop: 10,
+    backgroundColor: "#FFFFFF",
+    borderTopWidth: 1, borderTopColor: "#FFE9D6",
+  },
+  textInput: {
+    flex: 1, borderWidth: 1, borderColor: "#FFE9D6",
+    borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10,
+    backgroundColor: "#FFF7EE", color: "#0E1B2A", fontSize: 15,
+    maxHeight: 100,
+  },
+  sendBtn: {
+    height: 44, width: 44, borderRadius: 22,
+    alignItems: "center", justifyContent: "center",
+  },
+});

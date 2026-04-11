@@ -1,12 +1,16 @@
 import { useState } from "react";
-import { View, Text, Alert } from "react-native";
+import { View, Text, Alert, Pressable, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { Link, router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 import * as SecureStore from "expo-secure-store";
 import { register, login, me, type RegisterBody } from "../../src/api/endpoints";
 import Input from "../../src/components/Input";
 import Button from "../../src/components/Button";
 import type { AxiosError } from "axios";
 import { ZodError } from "zod";
+import { useT } from "../../src/i18n";
+import { registerForPushNotifications } from "../../src/utils/notifications";
 
 type Field = "username" | "email" | "password" | "display_name" | "non_field_errors" | "detail";
 type FieldErrors = Partial<Record<Field, string>>;
@@ -30,7 +34,7 @@ function parseError(e: unknown): FieldErrors {
     return { detail: e.message };
   }
   const err = e as AxiosError<any>;
-  if (!err?.response) return { detail: "Couldn’t reach the server. Check API URL or network." };
+  if (!err?.response) return { detail: "Couldn't reach the server. Check API URL or network." };
 
   const data = err.response.data;
   const out: FieldErrors = {};
@@ -52,7 +56,7 @@ function parseError(e: unknown): FieldErrors {
 }
 
 export default function SignUp() {
-  // required fields only (MVP)
+  const { t } = useT();
   const [username, setU] = useState("");
   const [email, setE] = useState("");
   const [password, setP] = useState("");
@@ -63,11 +67,11 @@ export default function SignUp() {
 
   const validate = () => {
     const err: FieldErrors = {};
-    if (!username.trim()) err.username = "Username is required";
-    if (!email.trim()) err.email = "Email is required";
-    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) err.email = "Enter a valid email";
-    if (password.length < 6) err.password = "Use at least 6 characters";
-    if (!displayName.trim()) err.display_name = "Display name is required";
+    if (!username.trim()) err.username = t("signIn.usernameRequired");
+    if (!email.trim()) err.email = t("signUp.emailRequired");
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) err.email = t("signUp.emailInvalid");
+    if (password.length < 6) err.password = t("signUp.passwordHint");
+    if (!displayName.trim()) err.display_name = t("signUp.displayNameRequired");
     setErrors(err);
     return Object.keys(err).length === 0;
   };
@@ -84,7 +88,6 @@ export default function SignUp() {
     setL(true);
     setErrors({});
 
-    // 1) Register
     try {
       await register(buildPayload());
     } catch (e) {
@@ -95,13 +98,13 @@ export default function SignUp() {
       return;
     }
 
-    // 2) Login immediately
     try {
-      const t = await login({ username: username.trim(), password });
-      await SecureStore.setItemAsync("access", t.access);
-      await SecureStore.setItemAsync("refresh", t.refresh);
+      const tokens = await login({ username: username.trim(), password });
+      await SecureStore.setItemAsync("access", tokens.access);
+      await SecureStore.setItemAsync("refresh", tokens.refresh);
       await me();
       router.replace("/(tabs)/discovery");
+      registerForPushNotifications();
     } catch (e) {
       const parsed = parseError(e);
       Alert.alert("Login after sign up failed", parsed.detail ?? parsed.non_field_errors ?? "Try signing in manually.");
@@ -111,82 +114,99 @@ export default function SignUp() {
   };
 
   return (
-    <View className="flex-1 bg-sand-50">
-      <View className="px-6 pt-16">
-        <Text className="text-3xl font-extrabold text-ink-900">Create account</Text>
-        <Text className="text-ink-500 mt-1">Join the community abroad</Text>
-      </View>
+    <SafeAreaView className="flex-1 bg-sand-50">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.select({ ios: "padding", android: undefined })}
+      >
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View className="px-6 pt-4">
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={12}
+              className="h-10 w-10 rounded-full bg-white items-center justify-center border border-sand-200"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <Ionicons name="chevron-back" size={20} color="#0FA3B1" />
+            </Pressable>
+          </View>
 
-      <View className="px-6 mt-8">
-        <Input
-          label="Username"
-          value={username}
-          onChangeText={(t: string) => {
-            setU(t);
-            if (errors.username) setErrors({ ...errors, username: undefined });
-          }}
-          autoCapitalize="none"
-          placeholder="e.g. belonger123"
-        />
-        {errors.username && <Text className="text-danger mt-1">{errors.username}</Text>}
+          <View className="px-6 pt-6">
+            <Text className="text-3xl font-extrabold text-ink-900">{t("signUp.title")}</Text>
+            <Text className="text-ink-500 mt-1 text-base">{t("signUp.subtitle")}</Text>
+          </View>
 
-        <View className="h-4" />
+          <View className="px-6 mt-8">
+            <Input
+              label={t("signIn.username")}
+              value={username}
+              onChangeText={(v: string) => {
+                setU(v);
+                if (errors.username) setErrors({ ...errors, username: undefined });
+              }}
+              autoCapitalize="none"
+              placeholder={t("signIn.usernamePlaceholder")}
+            />
+            {errors.username && <Text className="text-danger text-sm -mt-2 mb-2">{errors.username}</Text>}
 
-        <Input
-          label="Email"
-          value={email}
-          onChangeText={(t: string) => {
-            setE(t);
-            if (errors.email) setErrors({ ...errors, email: undefined });
-          }}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          placeholder="you@example.com"
-        />
-        {errors.email && <Text className="text-danger mt-1">{errors.email}</Text>}
+            <Input
+              label={t("signUp.email")}
+              value={email}
+              onChangeText={(v: string) => {
+                setE(v);
+                if (errors.email) setErrors({ ...errors, email: undefined });
+              }}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              placeholder={t("signUp.emailPlaceholder")}
+            />
+            {errors.email && <Text className="text-danger text-sm -mt-2 mb-2">{errors.email}</Text>}
 
-        <View className="h-4" />
+            <Input
+              label={t("signIn.password")}
+              value={password}
+              onChangeText={(v: string) => {
+                setP(v);
+                if (errors.password) setErrors({ ...errors, password: undefined });
+              }}
+              secureTextEntry
+              placeholder={t("signUp.passwordLength")}
+            />
+            {errors.password && <Text className="text-danger text-sm -mt-2 mb-2">{errors.password}</Text>}
 
-        <Input
-          label="Password"
-          value={password}
-          onChangeText={(t: string) => {
-            setP(t);
-            if (errors.password) setErrors({ ...errors, password: undefined });
-          }}
-          secureTextEntry
-          placeholder="At least 6 characters"
-        />
-        {errors.password && <Text className="text-danger mt-1">{errors.password}</Text>}
+            <Input
+              label={t("signUp.displayName")}
+              value={displayName}
+              onChangeText={(v: string) => {
+                setDN(v);
+                if (errors.display_name) setErrors({ ...errors, display_name: undefined });
+              }}
+              placeholder={t("signUp.displayNameHint")}
+            />
+            {errors.display_name && <Text className="text-danger text-sm -mt-2 mb-2">{errors.display_name}</Text>}
 
-        <View className="h-4" />
+            {errors.non_field_errors || errors.detail ? (
+              <View className="bg-danger/10 rounded-xl px-4 py-3 mb-4">
+                <Text className="text-danger text-sm">{errors.non_field_errors ?? errors.detail}</Text>
+              </View>
+            ) : null}
 
-        <Input
-          label="Display name"
-          value={displayName}
-          onChangeText={(t: string) => {
-            setDN(t);
-            if (errors.display_name) setErrors({ ...errors, display_name: undefined });
-          }}
-          placeholder="Your name as others will see it"
-        />
-        {errors.display_name && <Text className="text-danger mt-1">{errors.display_name}</Text>}
+            <View className="h-2" />
+            <Button title={loading ? t("signUp.loading") : t("signUp.button")} onPress={onSignUp} disabled={loading} />
 
-        {errors.non_field_errors || errors.detail ? (
-          <Text className="text-danger mt-3">{errors.non_field_errors ?? errors.detail}</Text>
-        ) : null}
-
-        <View className="h-6" />
-        <Button title={loading ? "Creating..." : "Create Account"} onPress={onSignUp} disabled={loading} />
-
-        {/* Back to Sign In */}
-        <View className="mt-5 flex-row">
-          <Text className="text-ink-500 mr-1">Already have an account?</Text>
-          <Link href="/(auth)/sign-in">
-            <Text className="text-accent">Back to Sign In</Text>
-          </Link>
-        </View>
-      </View>
-    </View>
+            <View className="mt-6 flex-row items-center justify-center">
+              <Text className="text-ink-500 mr-1">{t("signUp.haveAccount")}</Text>
+              <Link href="/(auth)/sign-in">
+                <Text className="text-accent font-medium">{t("signIn.button")}</Text>
+              </Link>
+            </View>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }

@@ -220,6 +220,12 @@ export async function reportUser(user_id: number, reason: string, details?: stri
   return data;
 }
 
+/* ---------- Push Notifications ---------- */
+export async function registerPushToken(token: string) {
+  const { data } = await api.post("/api/auth/push-token/", { token });
+  return data;
+}
+
 /* ---------- Password reset ---------- */
 export async function requestReset(email: string) {
   const { data } = await api.post("/api/auth/password/reset/", { email });

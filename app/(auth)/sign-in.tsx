@@ -1,12 +1,16 @@
 import { useState } from "react";
-import { View, Text, Alert } from "react-native";
+import { View, Text, Alert, Pressable, KeyboardAvoidingView, Platform, ScrollView } from "react-native";
 import { Link, router } from "expo-router";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 import * as SecureStore from "expo-secure-store";
 import { login, me } from "../../src/api/endpoints";
 import Input from "../../src/components/Input";
 import Button from "../../src/components/Button";
 import type { AxiosError } from "axios";
 import { ZodError } from "zod";
+import { useT } from "../../src/i18n";
+import { registerForPushNotifications } from "../../src/utils/notifications";
 
 const BASE_URL = process.env.EXPO_PUBLIC_API_URL ?? "(unset)";
 
@@ -35,7 +39,7 @@ function parseError(e: unknown): FieldErrors {
   const err = e as AxiosError<any>;
   if (!err?.response) {
     return {
-      detail: `Couldn’t reach the server at ${BASE_URL}. Check API URL, Wi‑Fi/VPN, and that the backend is running.`,
+      detail: `Couldn't reach the server at ${BASE_URL}. Check API URL, Wi-Fi/VPN, and that the backend is running.`,
     };
   }
   const data = err.response.data;
@@ -58,6 +62,7 @@ function parseError(e: unknown): FieldErrors {
 }
 
 export default function SignIn() {
+  const { t } = useT();
   const [username, setU] = useState("");
   const [password, setP] = useState("");
   const [loading, setL] = useState(false);
@@ -65,8 +70,8 @@ export default function SignIn() {
 
   const validate = () => {
     const err: FieldErrors = {};
-    if (!username.trim()) err.username = "Username is required";
-    if (!password) err.password = "Password is required";
+    if (!username.trim()) err.username = t("signIn.usernameRequired");
+    if (!password) err.password = t("signIn.passwordRequired");
     setErrors(err);
     return Object.keys(err).length === 0;
   };
@@ -77,73 +82,96 @@ export default function SignIn() {
       setL(true);
       setErrors({});
 
-      const t = await login({ username: username.trim(), password });
-      await SecureStore.setItemAsync("access", t.access);
-      await SecureStore.setItemAsync("refresh", t.refresh);
+      const tokens = await login({ username: username.trim(), password });
+      await SecureStore.setItemAsync("access", tokens.access);
+      await SecureStore.setItemAsync("refresh", tokens.refresh);
 
       await me();
       router.replace("/(tabs)/discovery");
+      registerForPushNotifications();
     } catch (e) {
       const parsed = parseError(e);
       setErrors(parsed);
-      Alert.alert("Sign in failed", parsed.detail ?? parsed.non_field_errors ?? "Please try again.");
+      Alert.alert(t("signIn.failed"), parsed.detail ?? parsed.non_field_errors ?? t("signIn.tryAgain"));
     } finally {
       setL(false);
     }
   };
 
   return (
-    <View className="flex-1 bg-sand-50">
-      <View className="px-6 pt-16">
-        <Text className="text-3xl font-extrabold text-ink-900">Welcome to Belongia</Text>
-        <Text className="text-ink-500 mt-1">Sign in to continue</Text>
-      </View>
+    <SafeAreaView className="flex-1 bg-sand-50">
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.select({ ios: "padding", android: undefined })}
+      >
+        <ScrollView
+          className="flex-1"
+          contentContainerStyle={{ paddingBottom: 40 }}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View className="px-6 pt-4">
+            <Pressable
+              onPress={() => router.back()}
+              hitSlop={12}
+              className="h-10 w-10 rounded-full bg-white items-center justify-center border border-sand-200"
+              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+            >
+              <Ionicons name="chevron-back" size={20} color="#0FA3B1" />
+            </Pressable>
+          </View>
 
-      <View className="px-6 mt-8">
-        <Input
-          label="Username"
-          value={username}
-          onChangeText={(t: string) => {
-            setU(t);
-            if (errors.username) setErrors({ ...errors, username: undefined });
-          }}
-          autoCapitalize="none"
-          placeholder="e.g. belonger123"
-        />
-        {errors.username ? <Text className="text-danger mt-1">{errors.username}</Text> : null}
+          <View className="px-6 pt-6">
+            <Text className="text-3xl font-extrabold text-ink-900">{t("signIn.title")}</Text>
+            <Text className="text-ink-500 mt-1 text-base">{t("signIn.subtitle")}</Text>
+          </View>
 
-        <View className="h-4" />
+          <View className="px-6 mt-8">
+            <Input
+              label={t("signIn.username")}
+              value={username}
+              onChangeText={(v: string) => {
+                setU(v);
+                if (errors.username) setErrors({ ...errors, username: undefined });
+              }}
+              autoCapitalize="none"
+              placeholder={t("signIn.usernamePlaceholder")}
+            />
+            {errors.username ? <Text className="text-danger text-sm -mt-2 mb-2">{errors.username}</Text> : null}
 
-        <Input
-          label="Password"
-          value={password}
-          onChangeText={(t: string) => {
-            setP(t);
-            if (errors.password) setErrors({ ...errors, password: undefined });
-          }}
-          secureTextEntry
-          placeholder="Your password"
-        />
-        {errors.password ? <Text className="text-danger mt-1">{errors.password}</Text> : null}
+            <Input
+              label={t("signIn.password")}
+              value={password}
+              onChangeText={(v: string) => {
+                setP(v);
+                if (errors.password) setErrors({ ...errors, password: undefined });
+              }}
+              secureTextEntry
+              placeholder={t("signIn.passwordPlaceholder")}
+            />
+            {errors.password ? <Text className="text-danger text-sm -mt-2 mb-2">{errors.password}</Text> : null}
 
-        {errors.non_field_errors || errors.detail ? (
-          <Text className="text-danger mt-3">{errors.non_field_errors ?? errors.detail}</Text>
-        ) : null}
+            {errors.non_field_errors || errors.detail ? (
+              <View className="bg-danger/10 rounded-xl px-4 py-3 mb-4">
+                <Text className="text-danger text-sm">{errors.non_field_errors ?? errors.detail}</Text>
+              </View>
+            ) : null}
 
-        <View className="h-6" />
-        <Button title={loading ? "Signing in..." : "Sign In"} onPress={onSignIn} disabled={loading} />
+            <View className="h-2" />
+            <Button title={loading ? t("signIn.loading") : t("signIn.button")} onPress={onSignIn} disabled={loading} />
 
-        <View className="mt-4 flex-row items-center justify-between">
-          <Link href="/(auth)/forgot">
-            <Text className="text-accent">Forgot password?</Text>
-          </Link>
-          <Link href="/(auth)/sign-up">
-            <Text className="text-ink-500">Create an account</Text>
-          </Link>
-        </View>
+            <View className="mt-6 flex-row items-center justify-between">
+              <Link href="/(auth)/forgot">
+                <Text className="text-accent font-medium">{t("signIn.forgot")}</Text>
+              </Link>
+              <Link href="/(auth)/sign-up">
+                <Text className="text-ink-500">{t("signIn.createAccount")}</Text>
+              </Link>
+            </View>
 
-        <Text className="mt-6 text-xs text-ink-300">API: {BASE_URL}</Text>
-      </View>
-    </View>
+            {__DEV__ && <Text className="mt-8 text-xs text-ink-300">API: {BASE_URL}</Text>}
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </SafeAreaView>
   );
 }
