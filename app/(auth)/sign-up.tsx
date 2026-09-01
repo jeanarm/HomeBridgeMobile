@@ -12,7 +12,7 @@ import { ZodError } from "zod";
 import { useT } from "../../src/i18n";
 import { registerForPushNotifications } from "../../src/utils/notifications";
 
-type Field = "username" | "email" | "password" | "display_name" | "non_field_errors" | "detail";
+type Field = "username" | "email" | "password" | "confirmPassword" | "display_name" | "non_field_errors" | "detail";
 type FieldErrors = Partial<Record<Field, string>>;
 
 function coerceFirst(val: unknown): string | undefined {
@@ -60,8 +60,10 @@ export default function SignUp() {
   const [username, setU] = useState("");
   const [email, setE] = useState("");
   const [password, setP] = useState("");
+  const [confirmPassword, setCP] = useState("");
   const [displayName, setDN] = useState("");
 
+  const [agreed, setAgreed] = useState(false);
   const [loading, setL] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
 
@@ -71,7 +73,9 @@ export default function SignUp() {
     if (!email.trim()) err.email = t("signUp.emailRequired");
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) err.email = t("signUp.emailInvalid");
     if (password.length < 6) err.password = t("signUp.passwordHint");
+    if (password !== confirmPassword) err.confirmPassword = t("signUp.passwordsMismatch");
     if (!displayName.trim()) err.display_name = t("signUp.displayNameRequired");
+    if (!agreed) err.detail = t("signUp.mustAgree");
     setErrors(err);
     return Object.keys(err).length === 0;
   };
@@ -179,6 +183,18 @@ export default function SignUp() {
             {errors.password && <Text className="text-danger text-sm -mt-2 mb-2">{errors.password}</Text>}
 
             <Input
+              label={t("signUp.confirmPassword")}
+              value={confirmPassword}
+              onChangeText={(v: string) => {
+                setCP(v);
+                if (errors.confirmPassword) setErrors({ ...errors, confirmPassword: undefined });
+              }}
+              secureTextEntry
+              placeholder={t("signUp.confirmPasswordPlaceholder")}
+            />
+            {errors.confirmPassword && <Text className="text-danger text-sm -mt-2 mb-2">{errors.confirmPassword}</Text>}
+
+            <Input
               label={t("signUp.displayName")}
               value={displayName}
               onChangeText={(v: string) => {
@@ -188,6 +204,38 @@ export default function SignUp() {
               placeholder={t("signUp.displayNameHint")}
             />
             {errors.display_name && <Text className="text-danger text-sm -mt-2 mb-2">{errors.display_name}</Text>}
+
+            {/* Terms & Privacy consent */}
+            <Pressable
+              onPress={() => setAgreed(!agreed)}
+              style={{ flexDirection: "row", alignItems: "flex-start", marginBottom: 14, gap: 10 }}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: agreed }}
+              accessibilityLabel={t("signUp.agreeTerms")}
+            >
+              <Ionicons
+                name={agreed ? "checkbox" : "square-outline"}
+                size={22}
+                color={agreed ? "#0FA3B1" : "#9CA3AF"}
+                style={{ marginTop: 1 }}
+              />
+              <Text style={{ flex: 1, fontSize: 13, color: "#6B7280", lineHeight: 18 }}>
+                {t("signUp.agreePrefix")}{" "}
+                <Text
+                  style={{ color: "#0FA3B1", fontWeight: "600" }}
+                  onPress={() => router.push("/legal/terms")}
+                >
+                  {t("signUp.termsLink")}
+                </Text>
+                {" & "}
+                <Text
+                  style={{ color: "#0FA3B1", fontWeight: "600" }}
+                  onPress={() => router.push("/legal/privacy")}
+                >
+                  {t("signUp.privacyLink")}
+                </Text>
+              </Text>
+            </Pressable>
 
             {errors.non_field_errors || errors.detail ? (
               <View className="bg-danger/10 rounded-xl px-4 py-3 mb-4">
