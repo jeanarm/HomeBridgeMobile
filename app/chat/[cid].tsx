@@ -12,6 +12,7 @@ import { useMarkRead, useMessages, useSendMessage } from "../../src/features/mes
 import { authMe, conversations as fetchConversations, getGroupMembers, sendImageMessage, editMessage, deleteMessage } from "../../src/api/endpoints";
 import { useQueryClient } from "@tanstack/react-query";
 import { useT } from "../../src/i18n";
+import { hapticLight, hapticSuccess, hapticWarning } from "../../src/utils/haptics";
 import { ListSkeleton } from "../../src/components/Skeleton";
 
 type Msg = {
@@ -219,6 +220,7 @@ export default function ChatScreen() {
     const body = text.trim();
     if (!body && !imagePreview) return;
     if (sending) return;
+    hapticLight();
     const currentImage = imagePreview;
     setText("");
     setImagePreview(null);

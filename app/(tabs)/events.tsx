@@ -15,6 +15,7 @@ import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-q
 import { listEventsPaged, joinEvent, leaveEvent } from "../../src/api/endpoints";
 import { router } from "expo-router";
 import { useT } from "../../src/i18n";
+import { hapticLight, hapticSuccess, hapticWarning } from "../../src/utils/haptics";
 import { ListSkeleton } from "../../src/components/Skeleton";
 import { ErrorState } from "../../src/components/ErrorState";
 import { AnimatedPressable } from "../../src/components/AnimatedPressable";
@@ -176,11 +177,11 @@ const EventCard = memo(function EventCard({
   const { t } = useT();
   const joinMut = useMutation({
     mutationFn: () => joinEvent(event.id),
-    onSuccess: onToggle,
+    onSuccess: () => { hapticSuccess(); onToggle(); },
   });
   const leaveMut = useMutation({
     mutationFn: () => leaveEvent(event.id),
-    onSuccess: onToggle,
+    onSuccess: () => { hapticLight(); onToggle(); },
   });
 
   const isFull =

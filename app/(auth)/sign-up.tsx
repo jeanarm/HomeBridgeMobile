@@ -107,7 +107,7 @@ export default function SignUp() {
       await SecureStore.setItemAsync("access", tokens.access);
       await SecureStore.setItemAsync("refresh", tokens.refresh);
       await me();
-      router.replace("/(tabs)/discovery");
+      router.replace("/onboarding");
       registerForPushNotifications();
     } catch (e) {
       const parsed = parseError(e);
