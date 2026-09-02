@@ -19,18 +19,22 @@ import { conversations, blockUser, reportUser } from "../../src/api/endpoints";
 import { router, useFocusEffect } from "expo-router";
 import { Swipeable } from "react-native-gesture-handler";
 import { useT } from "../../src/i18n";
+import { ListSkeleton } from "../../src/components/Skeleton";
 
 type Conversation = {
   id: string;
-  other_user: {
+  other_user?: {
     id: number;
     username: string;
     display_name?: string;
     avatar?: string | null;
-  };
+  } | null;
+  is_group?: boolean;
+  group_name?: string;
+  group_avatar?: string | null;
   last_message_at: string | null;
   unread_count: number;
-  last_message_preview?: string;
+  last_message_preview?: string | null;
 };
 
 const truncate = (s: string | undefined | null, max = 40) =>
@@ -88,9 +92,15 @@ export default function MessagesScreen() {
             </Text>
             <Text className="text-ink-500 mt-0.5 text-sm">{t("messages.subtitle")}</Text>
           </View>
-          <View className="h-11 w-11 rounded-full bg-white/90 items-center justify-center border border-sand-200 shadow-sm">
-            <Ionicons name="chatbubble-ellipses-outline" size={20} color="#0FA3B1" />
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Create new group"
+            accessibilityHint="Opens the group creation screen"
+            onPress={() => router.push("/group/create")}
+            style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1, width: 44, height: 44, borderRadius: 22, backgroundColor: "rgba(255,255,255,0.9)", borderWidth: 1, borderColor: "#FFE9D6", alignItems: "center", justifyContent: "center" })}
+          >
+            <Ionicons name="people-outline" size={20} color="#0FA3B1" />
+          </Pressable>
         </View>
       </LinearGradient>
     ),
@@ -101,9 +111,7 @@ export default function MessagesScreen() {
     return (
       <SafeAreaView className="flex-1 bg-sand-50">
         {Header}
-        <View className="flex-1 items-center justify-center">
-          <ActivityIndicator size="large" color="#0FA3B1" />
-        </View>
+        <ListSkeleton count={6} type="message" />
       </SafeAreaView>
     );
   }
@@ -150,8 +158,11 @@ function MsgSeparator() {
 function ConversationRow({ c }: { c: Conversation }) {
   const { t } = useT();
   const qc = useQueryClient();
-  const name = c.other_user.display_name || c.other_user.username;
+  const isGroup = !!c.is_group;
+  const name = isGroup ? (c.group_name || "Group") : (c.other_user?.display_name || c.other_user?.username || "User");
   const initials = initialsFrom(name);
+  const avatar = isGroup ? c.group_avatar : c.other_user?.avatar;
+  const otherId = c.other_user?.id;
   const preview = truncate(c.last_message_preview, 48);
   const hasUnread = c.unread_count > 0;
 
@@ -161,13 +172,14 @@ function ConversationRow({ c }: { c: Conversation }) {
   const [reportReason, setReportReason] = useState("");
 
   const onBlock = async () => {
+    if (!otherId) return;
     Alert.alert(t("messages.blockUser"), `Block ${name}?`, [
       { text: t("messages.cancel"), style: "cancel" },
       {
         text: t("messages.block"),
         style: "destructive",
         onPress: async () => {
-          await blockUser(c.other_user.id);
+          await blockUser(otherId);
           await qc.invalidateQueries({ queryKey: ["conversations"] });
           await qc.invalidateQueries({ queryKey: ["blocked"] });
           Alert.alert(t("messages.done"), t("messages.blocked"));
@@ -183,7 +195,8 @@ function ConversationRow({ c }: { c: Conversation }) {
       Alert.alert(t("messages.reportReasonRequired"));
       return;
     }
-    await reportUser(c.other_user.id, reportReason.trim());
+    if (!otherId) return;
+    await reportUser(otherId, reportReason.trim());
     setReportModalVisible(false);
     setReportReason("");
     Alert.alert(t("messages.done"), t("messages.reportSuccess"));
@@ -191,23 +204,27 @@ function ConversationRow({ c }: { c: Conversation }) {
 
   const renderLeft = () => (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Report ${name}`}
       onPress={onReport}
-      className="flex-1 bg-warn justify-center px-5 rounded-l-2xl"
+      style={{ flex: 1, backgroundColor: "#F59E0B", justifyContent: "center", paddingHorizontal: 20, borderTopLeftRadius: 14, borderBottomLeftRadius: 14 }}
     >
-      <View className="flex-row items-center">
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
         <Ionicons name="flag-outline" size={18} color="white" />
-        <Text className="text-white font-semibold ml-2 text-sm">{t("messages.report")}</Text>
+        <Text style={{ color: "#FFF", fontWeight: "600", marginLeft: 8, fontSize: 14 }}>{t("messages.report")}</Text>
       </View>
     </Pressable>
   );
 
   const renderRight = () => (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Block ${name}`}
       onPress={onBlock}
-      className="flex-1 bg-danger justify-center px-5 items-end rounded-r-2xl"
+      style={{ flex: 1, backgroundColor: "#DC2626", justifyContent: "center", alignItems: "flex-end", paddingHorizontal: 20, borderTopRightRadius: 14, borderBottomRightRadius: 14 }}
     >
-      <View className="flex-row items-center">
-        <Text className="text-white font-semibold mr-2 text-sm">{t("messages.block")}</Text>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        <Text style={{ color: "#FFF", fontWeight: "600", marginRight: 8, fontSize: 14 }}>{t("messages.block")}</Text>
         <Ionicons name="ban-outline" size={18} color="white" />
       </View>
     </Pressable>
@@ -215,16 +232,21 @@ function ConversationRow({ c }: { c: Conversation }) {
 
   return (
     <>
-      <Swipeable renderLeftActions={renderLeft} renderRightActions={renderRight}>
+      <Swipeable renderLeftActions={isGroup ? undefined : renderLeft} renderRightActions={isGroup ? undefined : renderRight}>
         <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Conversation with ${name}${hasUnread ? `, ${c.unread_count} unread` : ""}`}
+          accessibilityHint="Opens the conversation"
           onPress={onOpen}
           className={`bg-white rounded-2xl px-4 py-3.5 border ${hasUnread ? "border-accent/30" : "border-sand-200"} shadow-sm`}
           style={({ pressed }) => ({ opacity: pressed ? 0.9 : 1 })}
         >
           <View className="flex-row items-center">
             <View className={`h-13 w-13 rounded-full items-center justify-center overflow-hidden mr-3 border-2 ${hasUnread ? "border-accent/40 bg-accent/15" : "border-sand-200 bg-sand-100"}`} style={{ width: 52, height: 52, borderRadius: 26 }}>
-              {c.other_user?.avatar ? (
-                <Image source={{ uri: c.other_user.avatar }} style={{ width: "100%", height: "100%" }} />
+              {avatar ? (
+                <Image source={{ uri: avatar }} style={{ width: "100%", height: "100%" }} />
+              ) : isGroup ? (
+                <Ionicons name="people" size={22} color={hasUnread ? "#0FA3B1" : "#9CA3AF"} />
               ) : (
                 <Text className={`font-bold ${hasUnread ? "text-accent" : "text-ink-400"}`}>{initials}</Text>
               )}
@@ -273,6 +295,8 @@ function ConversationRow({ c }: { c: Conversation }) {
               <Text className="font-bold text-lg text-ink-900 mb-1">Report {name}</Text>
               <Text className="text-ink-500 text-sm mb-4">{t("messages.reportHint")}</Text>
               <TextInput
+                accessibilityLabel="Report reason"
+                accessibilityHint="Describe why you are reporting this user"
                 value={reportReason}
                 onChangeText={setReportReason}
                 placeholder={t("messages.reportPlaceholder")}
@@ -284,12 +308,16 @@ function ConversationRow({ c }: { c: Conversation }) {
               />
               <View className="flex-row justify-end gap-3">
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel report"
                   onPress={() => setReportModalVisible(false)}
                   className="px-5 py-2.5 rounded-xl"
                 >
                   <Text className="text-ink-500 font-medium">{t("messages.cancel")}</Text>
                 </Pressable>
                 <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Submit report"
                   onPress={submitReport}
                   className="bg-danger px-5 py-2.5 rounded-xl"
                 >

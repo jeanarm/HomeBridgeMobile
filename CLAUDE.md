@@ -101,7 +101,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 ### 1.1 Security: Remove secrets from git
 - [x] Add `.env` to `.gitignore` in both frontend and backend repos
 - [x] Create `.env.example` files with placeholder values
-- [ ] Rotate SECRET_KEY, EMAIL_HOST_PASSWORD in backend `.env`
+- [x] Rotate SECRET_KEY (done 2026-09; EMAIL_HOST_PASSWORD still needs rotation in Google account)
 - [x] Ensure no credentials are committed going forward
 
 ### 1.2 Security: Fix CORS and production settings
@@ -119,7 +119,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 ### 1.4 Security: File upload validation
 - [x] Backend: Add MIME type validation on avatar uploads (only allow image/jpeg, image/png, image/webp)
 - [x] Backend: Add file size limit (max 5MB)
-- [ ] Backend: Validate image dimensions
+- [x] Backend: Validate image dimensions (max 4096px avatars / 8192px message images)
 
 ### 1.5 Legal: Privacy Policy & Terms of Service
 - [x] Create privacy policy page/document (in-app screen `app/legal/privacy.tsx`, EN+FR content in `src/legal/documents.ts`)
@@ -139,7 +139,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 - [x] Frontend: Add "Export My Data" button in settings
 
 ### 1.8 App Store: Fix bundle ID and metadata
-- [ ] Change `bundleIdentifier` from `com.anonymous.homebridge-app` to proper domain
+- [x] Change `bundleIdentifier` (already com.belongia.app in app.json)
 - [ ] Update `app.json` with final app name, version strategy
 - [ ] Finalize app icon and splash screen assets
 - [ ] Add App Store screenshots preparation
@@ -148,7 +148,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 - [x] Complete ALL missing French translations in `src/i18n/translations.ts`
 - [x] Add translations for: events, opportunities, chat, settings, profile, tabs, map, groups
 - [x] Add fallback to English when key is missing in current locale (already in i18n/index.ts)
-- [ ] Replace all hardcoded strings in `group/create.tsx`, `group/members.tsx`, `map/index.tsx`
+- [x] Replace all hardcoded strings in `group/create.tsx`, `group/members.tsx`, `map/index.tsx` (+ event delete, ErrorState)
 
 ### 1.10 Error handling: Global error boundary + crash reporting
 - [x] Create `ErrorBoundary` component wrapping the app
@@ -198,14 +198,14 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 
 ### 2.7 Pagination on all list endpoints
 - [x] Frontend: Implement infinite scroll on discovery screen
-- [ ] Frontend: Implement infinite scroll on events, opportunities lists
+- [x] Frontend: Implement infinite scroll on events, opportunities lists
 - [x] Frontend: Paginate chat messages (load older on scroll up)
 - [x] Use React Query's `useInfiniteQuery` for all paginated lists
 
 ### 2.8 API client improvements
-- [ ] Add retry with exponential backoff for network errors (not just 401)
+- [x] Add retry with exponential backoff for network errors (GETs, 2 retries)
 - [x] Add handling for 429 (rate limit) — show "slow down" message
-- [ ] Add handling for 500+ — show "server error, try again"
+- [x] Add handling for 500+ (err.isServerError marker + errors.serverError i18n key)
 - [ ] Add request cancellation for abandoned screens
 
 ---
@@ -222,7 +222,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 
 ### 3.2 Skeleton loaders
 - [x] Create reusable `Skeleton` component (animated placeholder)
-- [ ] Replace `ActivityIndicator` with skeletons on: discovery, events, opportunities, messages, profile
+- [x] Replace `ActivityIndicator` with skeletons on: discovery, events, opportunities, messages, chat
 - [x] Add shimmer animation
 
 ### 3.3 Screen transitions and animations
@@ -275,7 +275,7 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 - [ ] Backend: Create admin moderation endpoints (list reports, take action)
 - [ ] Backend: Add `is_suspended` field to User model
 - [ ] Backend: Auto-flag messages with profanity (basic word filter)
-- [ ] Backend: Rate limit message sending (max 60/minute)
+- [x] Backend: Rate limit message sending (60/min scoped throttle, POST only)
 - [ ] Frontend: Show "account suspended" state
 
 ### 4.4 Notification center
@@ -312,9 +312,9 @@ python seed_full.py                        # Seed 200+ users (password: Test1234
 ### 5.2 CI/CD pipeline
 - [ ] Create `.github/workflows/test.yml` (run tests on PR)
 - [ ] Create `.github/workflows/lint.yml` (ESLint + type check)
-- [ ] Backend: Create Dockerfile
-- [ ] Backend: Create docker-compose.yml (Django + PostgreSQL + Redis)
-- [ ] Frontend: Configure EAS Build for iOS/Android
+- [x] Backend: Create Dockerfile (gunicorn + whitenoise + healthcheck)
+- [x] Backend: Create docker-compose.yml (Django + PostgreSQL + Redis)
+- [x] Frontend: Configure EAS Build (eas.json created; run `eas init` to set projectId)
 - [ ] Frontend: Configure EAS Submit for App Store / Play Store
 
 ### 5.3 Production infrastructure

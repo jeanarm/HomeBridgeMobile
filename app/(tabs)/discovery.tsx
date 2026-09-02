@@ -1,19 +1,25 @@
-import { useEffect, useState, useCallback, memo } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import {
-  View, Text, Image, TextInput, ActivityIndicator, FlatList, Pressable, RefreshControl,
+  View, Text, Image, TextInput, ActivityIndicator, FlatList, Pressable,
+  RefreshControl, Dimensions, StyleSheet, Platform, ScrollView,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import { me, listProfiles, startConversation } from "../../src/api/endpoints";
+import { me, startConversation } from "../../src/api/endpoints";
+import { useProfiles } from "../../src/features/profiles";
 import { useDebounce } from "../../src/utils/useDebounce";
 import { useT } from "../../src/i18n";
+import { ListSkeleton } from "../../src/components/Skeleton";
+import { ErrorState } from "../../src/components/ErrorState";
+
+const { width: SCREEN_W } = Dimensions.get("window");
+const CARD_W = SCREEN_W * 0.82;
+const CARD_GAP = 12;
 
 type MiniProfile = {
   user_id: number; display_name: string;
   country_of_origin?: string | null; current_city?: string | null;
-  profession?: string | null; languages?: string[]; avatar?: string | null;
+  profession?: string | null; languages?: string[]; avatar?: string | null; bio?: string | null;
   last_active_at?: string | null;
 };
 type MyProfile = {
@@ -22,26 +28,23 @@ type MyProfile = {
   avatar?: string | null; user_id?: number;
 };
 
-const truncate = (s: string | undefined, max = 26) =>
-  s ? (s.length > max ? s.slice(0, max - 1) + "\u2026" : s) : "";
+function getInitials(name?: string) {
+  if (!name) return "?";
+  return name.split(" ").map((s) => s.charAt(0)).slice(0, 2).join("").toUpperCase();
+}
 
-function formatLastActive(iso: string | null | undefined, t: (k: any) => string): string | null {
+function formatLastActive(iso: string | null | undefined, tFn: (k: any) => string): string | null {
   if (!iso) return null;
   const diff = Date.now() - new Date(iso).getTime();
   if (diff < 0 || isNaN(diff)) return null;
   const mins = Math.floor(diff / 60000);
-  if (mins < 1) return t("discovery.activeNow");
-  if (mins < 60) return `${t("discovery.activeAgo")} ${mins}m`;
+  if (mins < 1) return tFn("discovery.activeNow");
+  if (mins < 60) return `${tFn("discovery.activeAgo")} ${mins}m`;
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${t("discovery.activeAgo")} ${hours}h`;
+  if (hours < 24) return `${tFn("discovery.activeAgo")} ${hours}h`;
   const days = Math.floor(hours / 24);
-  if (days < 7) return `${t("discovery.activeAgo")} ${days}d`;
+  if (days < 7) return `${tFn("discovery.activeAgo")} ${days}d`;
   return null;
-}
-
-function getInitials(name?: string) {
-  if (!name) return "?";
-  return name.split(" ").map((s) => s.charAt(0)).slice(0, 2).join("").toUpperCase();
 }
 
 export default function DiscoveryScreen() {
@@ -49,11 +52,24 @@ export default function DiscoveryScreen() {
   const [myProfile, setMyProfile] = useState<MyProfile | null>(null);
   const [query, setQuery] = useState("");
   const dQuery = useDebounce(query, 350);
-  const [items, setItems] = useState<MiniProfile[]>([]);
-  const [loadingList, setLoadingList] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-  const [errorText, setErrorText] = useState<string | null>(null);
-  const [fetchKey, setFetchKey] = useState(0);
+
+  const params = useMemo(() => {
+    const p: Record<string, any> = {};
+    if (dQuery.trim()) p.q = dQuery.trim();
+    return p;
+  }, [dQuery]);
+
+  const {
+    data,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+    isLoading,
+    isError,
+    error,
+    refetch,
+    isRefetching,
+  } = useProfiles(params);
 
   useEffect(() => {
     let alive = true;
@@ -80,179 +96,381 @@ export default function DiscoveryScreen() {
     return 0;
   }, []);
 
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      setLoadingList(true); setErrorText(null);
-      try {
-        const params: Record<string, any> = {};
-        if (dQuery.trim()) params.q = dQuery.trim();
-        const data = await listProfiles(params);
-        const withoutMe = data.filter((p: any) => p.user_id !== myProfile?.user_id);
-        const sorted = [...withoutMe].sort((a, b) => {
-          const sa = scoreProfile(a, myProfile); const sb = scoreProfile(b, myProfile);
-          if (sb !== sa) return sb - sa;
-          const ca = (a.country_of_origin || "").toLowerCase(); const cb = (b.country_of_origin || "").toLowerCase();
-          if (ca !== cb) return ca.localeCompare(cb);
-          return (a.display_name || "").localeCompare(b.display_name || "");
-        });
-        if (alive) setItems(sorted as MiniProfile[]);
-      } catch (e: any) {
-        if (alive) setErrorText(e?.message || "Couldn't load people right now.");
-      } finally { if (alive) { setLoadingList(false); setRefreshing(false); } }
-    })();
-    return () => { alive = false; };
-  }, [dQuery, myProfile?.user_id, scoreProfile, fetchKey]);
+  const allProfiles = useMemo(() => {
+    const flat = data?.pages.flatMap((p) => p.results) ?? [];
+    const withoutMe = flat.filter((p: any) => p.user_id !== myProfile?.user_id);
+    return [...withoutMe].sort((a, b) => {
+      const sa = scoreProfile(a, myProfile); const sb = scoreProfile(b, myProfile);
+      if (sb !== sa) return sb - sa;
+      return (a.display_name || "").localeCompare(b.display_name || "");
+    }) as MiniProfile[];
+  }, [data, myProfile?.user_id, scoreProfile]);
 
   const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    setFetchKey((k) => k + 1);
-  }, []);
+    refetch();
+  }, [refetch]);
+
+  const onEndReached = useCallback(() => {
+    if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    }
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   const profileIncomplete = myProfile && (!myProfile.avatar || !myProfile.country_of_origin || !myProfile.current_city);
 
-  const renderCard = useCallback(({ item }: { item: MiniProfile }) => <Card p={item} t={t} />, [t]);
-  const name = truncate(myProfile?.display_name || myProfile?.username || "Friend", 28);
-  const co = myProfile?.country_of_origin || "\u2014";
-  const ci = myProfile?.current_city || "\u2014";
-  const initials = getInitials(myProfile?.display_name || myProfile?.username);
+  // Carousel: people from the same country or city; list: everyone else
+  const nearby = allProfiles.filter((p) => scoreProfile(p, myProfile) > 0);
+  const rest = allProfiles.filter((p) => scoreProfile(p, myProfile) === 0);
+
+  const errorText = isError ? ((error as any)?.message || "Couldn't load people right now.") : null;
+
+  const ListFooter = useCallback(() => {
+    if (!isFetchingNextPage) return null;
+    return (
+      <View style={{ paddingVertical: 16, alignItems: "center" }}>
+        <ActivityIndicator size="small" color="#0FA3B1" />
+      </View>
+    );
+  }, [isFetchingNextPage]);
 
   return (
-    <SafeAreaView className="flex-1 bg-sand-50">
-      <LinearGradient
-        colors={["#FFF7EE", "#E6F7F9"]}
-        start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
-        className="px-5 pt-3 pb-4"
-      >
-        <View className="flex-row items-center mb-3">
-          <View className="rounded-full bg-accent/15 items-center justify-center overflow-hidden border-2 border-accent/25" style={{ width: 48, height: 48, borderRadius: 24 }}>
-            {myProfile?.avatar ? (
-              <Image source={{ uri: myProfile.avatar }} style={{ width: "100%", height: "100%" }} />
-            ) : (
-              <Text className="text-accent font-extrabold text-base">{initials}</Text>
-            )}
-          </View>
-          <View className="ml-3 flex-1">
-            <Text className="text-lg font-extrabold text-ink-900" numberOfLines={1}>Hi, {name}</Text>
-            <View className="flex-row items-center mt-0.5">
-              <Ionicons name="location-outline" size={12} color="#0FA3B1" />
-              <Text className="text-accent text-xs ml-0.5" numberOfLines={1}>{co} {"\u00B7"} {ci}</Text>
-            </View>
-          </View>
+    <View style={st.root}>
+      {/* Fixed search header */}
+      <View style={st.header}>
+        <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 4 }}>
+          <Text style={st.greeting} numberOfLines={1}>
+            {t("tabs.discover")}
+          </Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Open map view"
+            onPress={() => router.push("/map")}
+            style={({ pressed }) => ({
+              width: 40, height: 40, borderRadius: 20,
+              backgroundColor: "rgba(255,255,255,0.9)", borderWidth: 1, borderColor: "#FFE9D6",
+              alignItems: "center", justifyContent: "center", opacity: pressed ? 0.7 : 1,
+            })}
+          >
+            <Ionicons name="map-outline" size={20} color="#0FA3B1" />
+          </Pressable>
         </View>
-        <View className="flex-row items-center bg-white border border-sand-200 rounded-2xl px-4 py-2.5 shadow-sm">
+        <View style={st.searchBar}>
           <Ionicons name="search" size={17} color="#9CA3AF" />
           <TextInput
+            accessibilityLabel="Search people"
+            accessibilityHint="Type a name or keyword to filter profiles"
             value={query} onChangeText={setQuery}
             placeholder={t("discovery.searchPlaceholder")} placeholderTextColor="#9CA3AF"
-            className="ml-2 flex-1 text-ink-900 text-[15px]" returnKeyType="search"
+            style={st.searchInput} returnKeyType="search"
           />
           {query.length > 0 && (
-            <Pressable onPress={() => setQuery("")} hitSlop={10}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={() => setQuery("")} hitSlop={10}>
               <Ionicons name="close-circle" size={17} color="#9CA3AF" />
             </Pressable>
           )}
         </View>
-      </LinearGradient>
+      </View>
 
-      {loadingList && items.length === 0 ? (
-        <View className="flex-1 items-center justify-center"><ActivityIndicator size="large" color="#0FA3B1" /></View>
+      {isLoading && allProfiles.length === 0 ? (
+        <ListSkeleton count={5} type="profile" />
       ) : errorText ? (
-        <View className="flex-1 items-center justify-center px-8">
-          <Ionicons name="cloud-offline-outline" size={40} color="#9CA3AF" />
-          <Text className="text-center text-ink-500 mt-3">{errorText}</Text>
-        </View>
+        <ErrorState message={errorText} onRetry={() => refetch()} />
       ) : (
         <FlatList
-          data={items} keyExtractor={keyExtractor}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 12, paddingBottom: 24 }}
-          ItemSeparatorComponent={Separator} renderItem={renderCard}
-          keyboardShouldPersistTaps="always" keyboardDismissMode="on-drag"
-          removeClippedSubviews maxToRenderPerBatch={10} windowSize={7} initialNumToRender={8}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor="#0FA3B1" />}
+          data={query ? allProfiles : rest}
+          keyExtractor={(item) => String(item.user_id)}
+          renderItem={({ item }) => <CompactCard p={item} t={t} />}
+          contentContainerStyle={{ paddingBottom: 24 }}
+          showsVerticalScrollIndicator={false}
+          refreshControl={<RefreshControl refreshing={isRefetching && !isFetchingNextPage} onRefresh={onRefresh} tintColor="#0FA3B1" />}
+          onEndReached={onEndReached}
+          onEndReachedThreshold={0.5}
+          ListFooterComponent={ListFooter}
           ListHeaderComponent={
-            profileIncomplete ? (
-              <Pressable
-                onPress={() => router.push("/profile/edit")}
-                className="bg-accent/10 border border-accent/20 rounded-2xl px-4 py-3 mb-3 flex-row items-center"
-              >
-                <Ionicons name="person-circle-outline" size={22} color="#0FA3B1" />
-                <Text className="text-ink-700 text-sm flex-1 ml-2">{t("discovery.completeProfile")}</Text>
-                <View className="bg-accent rounded-xl px-3 py-1.5">
-                  <Text className="text-white text-xs font-semibold">{t("discovery.completeProfileBtn")}</Text>
+            <>
+              {/* Onboarding nudge */}
+              {profileIncomplete && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Complete your profile"
+                  accessibilityHint="Opens the profile editor to fill in missing information"
+                  onPress={() => router.push("/profile/edit")}
+                  style={st.nudge}
+                >
+                  <Ionicons name="person-circle-outline" size={22} color="#0FA3B1" />
+                  <Text style={st.nudgeText}>{t("discovery.completeProfile")}</Text>
+                  <View style={st.nudgeBtn}>
+                    <Text style={st.nudgeBtnText}>{t("discovery.completeProfileBtn")}</Text>
+                  </View>
+                </Pressable>
+              )}
+
+              {/* Featured carousel */}
+              {nearby.length > 0 && !query && (
+                <View>
+                  <Text style={st.sectionTitle}>
+                    {t("discovery.nearby")}
+                  </Text>
+                  <FlatList
+                    data={nearby}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(p) => String(p.user_id)}
+                    contentContainerStyle={{ paddingLeft: 16, paddingRight: 8 }}
+                    snapToInterval={CARD_W + CARD_GAP}
+                    decelerationRate="fast"
+                    renderItem={({ item }) => <FeaturedCard p={item} t={t} />}
+                  />
                 </View>
-              </Pressable>
-            ) : null
+              )}
+
+              {/* More people list header */}
+              <Text style={[st.sectionTitle, { marginTop: query ? 8 : 20 }]}>
+                {query ? t("tabs.discover") : t("discovery.morePeople")}
+              </Text>
+            </>
           }
           ListEmptyComponent={
-            <View className="mt-10 items-center px-8">
-              <Ionicons name="people-outline" size={40} color="#9CA3AF" />
-              <Text className="text-ink-400 mt-3 text-center">{t("discovery.empty")}</Text>
-            </View>
+            allProfiles.length === 0 ? (
+              <View style={{ alignItems: "center", paddingTop: 40, paddingHorizontal: 32 }}>
+                <Ionicons name="people-outline" size={40} color="#9CA3AF" />
+                <Text style={{ color: "#9CA3AF", marginTop: 12, textAlign: "center" }}>{t("discovery.empty")}</Text>
+              </View>
+            ) : null
           }
+          style={{ flex: 1, paddingHorizontal: 16 }}
         />
       )}
-    </SafeAreaView>
+    </View>
   );
 }
 
-function keyExtractor(i: MiniProfile) { return String(i.user_id); }
-function Separator() { return <View style={{ height: 10 }} />; }
-
-const Card = memo(function Card({ p, t }: { p: MiniProfile; t: (k: any) => string }) {
+/* ── Featured carousel card ── */
+function FeaturedCard({ p, t: tFn }: { p: MiniProfile; t: (k: any) => string }) {
   const [starting, setStarting] = useState(false);
   const initials = getInitials(p.display_name);
-  const lastActive = formatLastActive(p.last_active_at, t);
+  const lastActive = formatLastActive(p.last_active_at, tFn);
+
   const onMessage = async () => {
     try { setStarting(true); const convo = await startConversation(p.user_id); router.push(`/chat/${convo.id}`); }
     finally { setStarting(false); }
   };
+
   return (
-    <Pressable onPress={() => router.push(`/profile/${p.user_id}`)}
-      className="bg-white rounded-2xl px-4 py-3.5 border border-sand-200 shadow-sm"
-      style={({ pressed }) => ({ opacity: pressed ? 0.95 : 1 })}>
-      <View className="flex-row items-center">
-        <View className="rounded-full bg-accent/10 items-center justify-center overflow-hidden mr-3 border-2 border-accent/15" style={{ width: 50, height: 50, borderRadius: 25 }}>
-          {p.avatar ? <Image source={{ uri: p.avatar }} style={{ width: "100%", height: "100%" }} />
-            : <Text className="text-accent font-bold text-base">{initials}</Text>}
-        </View>
-        <View className="flex-1 pr-2">
-          <Text className="text-ink-900 font-semibold text-[15px]" numberOfLines={1}>{truncate(p.display_name, 32)}</Text>
-          <View className="flex-row items-center mt-0.5">
-            <Ionicons name="location-outline" size={11} color="#0FA3B1" />
-            <Text className="text-accent text-xs ml-0.5" numberOfLines={1}>
-              {(p.country_of_origin || "\u2014") + (p.current_city ? ` \u00B7 ${p.current_city}` : "")}
-            </Text>
-            {lastActive && (
-              <>
-                <Text className="text-ink-300 mx-1">{"\u00B7"}</Text>
-                <Text className="text-ink-400 text-[10px]">{lastActive}</Text>
-              </>
-            )}
-          </View>
-          {p.profession ? (
-            <View className="flex-row items-center mt-0.5">
-              <Ionicons name="briefcase-outline" size={11} color="#6B7280" />
-              <Text className="text-ink-500 text-xs ml-0.5" numberOfLines={1}>{p.profession}</Text>
-            </View>
-          ) : null}
-          {p.languages?.length ? (
-            <View className="flex-row flex-wrap mt-1.5 gap-1">
-              {p.languages.slice(0, 3).map((lang, idx) => (
-                <View key={`${lang}-${idx}`} className="bg-accent/8 rounded-md px-1.5 py-0.5">
-                  <Text className="text-accent text-[10px] font-medium">{lang}</Text>
-                </View>
-              ))}
-              {p.languages.length > 3 && <Text className="text-ink-300 text-[10px] self-center">+{p.languages.length - 3}</Text>}
-            </View>
-          ) : null}
-        </View>
-        <Pressable onPress={onMessage} disabled={starting}
-          className={`px-3.5 py-2.5 rounded-xl ${starting ? "bg-primary/40" : "bg-primary"}`}
-          style={({ pressed }) => ({ opacity: pressed && !starting ? 0.85 : 1, transform: [{ scale: pressed && !starting ? 0.95 : 1 }] })}>
-          <Ionicons name="chatbubble-outline" size={16} color="white" />
-        </Pressable>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View profile of ${p.display_name}`}
+      accessibilityHint="Opens this person's full profile"
+      onPress={() => router.push(`/profile/${p.user_id}`)}
+      style={({ pressed }) => [st.featCard, { opacity: pressed ? 0.95 : 1 }]}
+    >
+      {/* Avatar */}
+      <View style={st.featAvatar}>
+        {p.avatar ? (
+          <Image source={{ uri: p.avatar }} style={{ width: "100%", height: "100%" }} />
+        ) : (
+          <Text style={st.featAvatarText}>{initials}</Text>
+        )}
       </View>
+
+      {/* Active badge */}
+      {lastActive && (
+        <View style={st.activeBadge}>
+          <View style={st.activeDot} />
+          <Text style={st.activeText}>{lastActive}</Text>
+        </View>
+      )}
+
+      {/* Info */}
+      <Text style={st.featName} numberOfLines={1}>{p.display_name}</Text>
+
+      <View style={{ flexDirection: "row", alignItems: "center", marginTop: 4 }}>
+        <Ionicons name="location-outline" size={12} color="#0FA3B1" />
+        <Text style={st.featLocation} numberOfLines={1}>
+          {(p.country_of_origin || "\u2014") + (p.current_city ? ` \u00B7 ${p.current_city}` : "")}
+        </Text>
+      </View>
+
+      {p.profession && (
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+          <Ionicons name="briefcase-outline" size={12} color="#6B7280" />
+          <Text style={st.featProf} numberOfLines={1}>{p.profession}</Text>
+        </View>
+      )}
+
+      {/* Bio preview */}
+      {p.bio ? (
+        <Text style={st.featBio} numberOfLines={2}>{p.bio}</Text>
+      ) : null}
+
+      {/* Languages */}
+      {p.languages?.length ? (
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
+          {p.languages.slice(0, 4).map((lang, idx) => (
+            <View key={`${lang}-${idx}`} style={st.langTag}>
+              <Text style={st.langTagText}>{lang}</Text>
+            </View>
+          ))}
+          {p.languages.length > 4 && (
+            <Text style={{ color: "#9CA3AF", fontSize: 10, alignSelf: "center" }}>+{p.languages.length - 4}</Text>
+          )}
+        </View>
+      ) : null}
+
+      {/* Message button */}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Send message to ${p.display_name}`}
+        onPress={onMessage}
+        disabled={starting}
+        style={({ pressed }) => [st.featMsgBtn, { opacity: starting ? 0.5 : pressed ? 0.85 : 1 }]}
+      >
+        <Ionicons name="chatbubble-outline" size={14} color="white" />
+        <Text style={st.featMsgText}>{tFn("publicProfile.sendMessage")}</Text>
+      </Pressable>
     </Pressable>
   );
+}
+
+/* ── Compact list card ── */
+function CompactCard({ p, t: tFn }: { p: MiniProfile; t: (k: any) => string }) {
+  const [starting, setStarting] = useState(false);
+  const initials = getInitials(p.display_name);
+  const lastActive = formatLastActive(p.last_active_at, tFn);
+
+  const onMessage = async () => {
+    try { setStarting(true); const convo = await startConversation(p.user_id); router.push(`/chat/${convo.id}`); }
+    finally { setStarting(false); }
+  };
+
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`View profile of ${p.display_name}`}
+      accessibilityHint="Opens this person's full profile"
+      onPress={() => router.push(`/profile/${p.user_id}`)}
+      style={({ pressed }) => [st.compactCard, { opacity: pressed ? 0.95 : 1 }]}
+    >
+      <View style={st.compactAvatar}>
+        {p.avatar ? (
+          <Image source={{ uri: p.avatar }} style={{ width: "100%", height: "100%" }} />
+        ) : (
+          <Text style={st.compactAvatarText}>{initials}</Text>
+        )}
+      </View>
+      <View style={{ flex: 1, paddingRight: 8 }}>
+        <Text style={st.compactName} numberOfLines={1}>{p.display_name}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 2 }}>
+          <Ionicons name="location-outline" size={11} color="#0FA3B1" />
+          <Text style={st.compactLoc} numberOfLines={1}>
+            {(p.country_of_origin || "\u2014") + (p.current_city ? ` \u00B7 ${p.current_city}` : "")}
+          </Text>
+          {lastActive && (
+            <>
+              <Text style={{ color: "#D1D5DB", marginHorizontal: 4 }}>{"\u00B7"}</Text>
+              <Text style={{ color: "#9CA3AF", fontSize: 10 }}>{lastActive}</Text>
+            </>
+          )}
+        </View>
+        {p.profession && (
+          <Text style={st.compactProf} numberOfLines={1}>{p.profession}</Text>
+        )}
+      </View>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Send message to ${p.display_name}`}
+        onPress={onMessage}
+        disabled={starting}
+        style={({ pressed }) => [st.compactMsgBtn, { opacity: starting ? 0.4 : pressed ? 0.85 : 1 }]}
+      >
+        <Ionicons name="chatbubble-outline" size={15} color="white" />
+      </Pressable>
+    </Pressable>
+  );
+}
+
+const st = StyleSheet.create({
+  root: { flex: 1, backgroundColor: "#FFF7EE" },
+  header: {
+    paddingHorizontal: 20, paddingTop: Platform.OS === "ios" ? 56 : 16, paddingBottom: 12,
+    backgroundColor: "#FFF7EE",
+  },
+  greeting: { fontSize: 24, fontWeight: "800", color: "#0E1B2A" },
+  searchBar: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#FFF", borderWidth: 1, borderColor: "#FFE9D6",
+    borderRadius: 16, paddingHorizontal: 14, paddingVertical: 10,
+  },
+  searchInput: { flex: 1, marginLeft: 8, fontSize: 15, color: "#0E1B2A" },
+  center: { flex: 1, alignItems: "center", justifyContent: "center" },
+  nudge: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "rgba(15,163,177,0.08)", borderWidth: 1, borderColor: "rgba(15,163,177,0.2)",
+    borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12,
+    marginTop: 8, marginBottom: 4,
+  },
+  nudgeText: { flex: 1, color: "#1F2A37", fontSize: 13, marginLeft: 8 },
+  nudgeBtn: { backgroundColor: "#0FA3B1", borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
+  nudgeBtnText: { color: "#FFF", fontSize: 11, fontWeight: "600" },
+  sectionTitle: {
+    fontSize: 16, fontWeight: "700", color: "#0E1B2A",
+    paddingHorizontal: 4, marginBottom: 12, marginTop: 8,
+  },
+
+  // Featured carousel card
+  featCard: {
+    width: CARD_W, marginRight: CARD_GAP,
+    backgroundColor: "#FFF", borderRadius: 20, borderWidth: 1, borderColor: "#FFE9D6",
+    padding: 16, shadowColor: "#0E1B2A", shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.06, shadowRadius: 8, elevation: 3,
+  },
+  featAvatar: {
+    width: 96, height: 96, borderRadius: 48, alignSelf: "center",
+    backgroundColor: "#FFF7EE", alignItems: "center", justifyContent: "center",
+    overflow: "hidden", borderWidth: 3, borderColor: "rgba(15,163,177,0.2)",
+    marginBottom: 12,
+  },
+  featAvatarText: { color: "#0FA3B1", fontWeight: "800", fontSize: 28 },
+  activeBadge: {
+    flexDirection: "row", alignItems: "center", alignSelf: "center",
+    backgroundColor: "rgba(22,163,74,0.1)", borderRadius: 10,
+    paddingHorizontal: 8, paddingVertical: 3, marginBottom: 8,
+  },
+  activeDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: "#16A34A", marginRight: 4 },
+  activeText: { color: "#16A34A", fontSize: 10, fontWeight: "600" },
+  featName: { fontSize: 17, fontWeight: "700", color: "#0E1B2A", textAlign: "center" },
+  featLocation: { color: "#0FA3B1", fontSize: 12, marginLeft: 3, flex: 1 },
+  featProf: { color: "#6B7280", fontSize: 12, marginLeft: 3 },
+  featBio: { color: "#4B5563", fontSize: 13, lineHeight: 18, marginTop: 8 },
+  langTag: {
+    backgroundColor: "rgba(15,163,177,0.08)", borderRadius: 8,
+    paddingHorizontal: 8, paddingVertical: 2,
+  },
+  langTagText: { color: "#0FA3B1", fontSize: 10, fontWeight: "500" },
+  featMsgBtn: {
+    flexDirection: "row", alignItems: "center", justifyContent: "center",
+    backgroundColor: "#FF6B3D", borderRadius: 12,
+    paddingVertical: 10, marginTop: 14,
+  },
+  featMsgText: { color: "#FFF", fontWeight: "600", fontSize: 13, marginLeft: 6 },
+
+  // Compact list card
+  compactCard: {
+    flexDirection: "row", alignItems: "center",
+    backgroundColor: "#FFF", borderRadius: 14, borderWidth: 1, borderColor: "#FFE9D6",
+    paddingHorizontal: 12, paddingVertical: 12, marginBottom: 8,
+  },
+  compactAvatar: {
+    width: 44, height: 44, borderRadius: 22,
+    backgroundColor: "#FFF7EE", alignItems: "center", justifyContent: "center",
+    overflow: "hidden", borderWidth: 2, borderColor: "rgba(15,163,177,0.15)", marginRight: 12,
+  },
+  compactAvatarText: { color: "#0FA3B1", fontWeight: "700", fontSize: 14 },
+  compactName: { fontSize: 15, fontWeight: "600", color: "#0E1B2A" },
+  compactLoc: { color: "#0FA3B1", fontSize: 11, marginLeft: 3, flex: 1 },
+  compactProf: { color: "#6B7280", fontSize: 11, marginTop: 1 },
+  compactMsgBtn: {
+    width: 40, height: 40, borderRadius: 12,
+    backgroundColor: "#FF6B3D", alignItems: "center", justifyContent: "center",
+  },
 });

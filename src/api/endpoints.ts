@@ -35,7 +35,7 @@ const ProfileLoose = z
 function expect<T extends z.ZodTypeAny>(schema: T, data: unknown, ctx: string): z.infer<T> {
   const parsed = schema.safeParse(data);
   if (!parsed.success) {
-    console.log(`[${ctx}] schema error:`, parsed.error.issues, "data:", data);
+    if (__DEV__) console.log(`[${ctx}] schema error:`, parsed.error.issues, "data:", data);
     throw new Error(`Unexpected ${ctx} response from server.`);
   }
   return parsed.data;
@@ -162,7 +162,7 @@ export async function listProfiles(params: Record<string, any>) {
     const arr = z.array(Profile).safeParse(normalized);
     if (arr.success) return arr.data;
   }
-  console.log("[listProfiles] schema error; data:", data);
+  if (__DEV__) console.log("[listProfiles] schema error; data:", data);
   throw new Error("Unexpected profiles list response from server.");
 }
 export async function profileDetail(userId: number) {
@@ -176,7 +176,7 @@ export async function conversations() {
   const { data } = await api.get("/api/conversations/");
   if (data && Array.isArray(data.results)) return data.results;
   if (Array.isArray(data)) return data;
-  console.log("[conversations] unexpected shape:", data);
+  if (__DEV__) console.log("[conversations] unexpected shape:", data);
   return [];
 }
 export async function listMessages(cid: string, page?: number) {
@@ -186,12 +186,31 @@ export async function listMessages(cid: string, page?: number) {
   if (paged.success) return paged.data.results;
   const arr = z.array(Message).safeParse(data);
   if (arr.success) return arr.data;
-  console.log("[listMessages] schema error", (paged as any).error?.issues ?? [], "data:", data);
+  if (__DEV__) console.log("[listMessages] schema error", (paged as any).error?.issues ?? [], "data:", data);
   throw new Error("Unexpected messages response from server.");
 }
 export async function sendMessage(cid: string, body: string) {
   const { data } = await api.post(`/api/conversations/${cid}/messages/`, { body });
   return expect(Message, data, "sendMessage");
+}
+export async function sendImageMessage(cid: string, image: { uri: string; name: string; type: string }, body?: string) {
+  const form = new FormData();
+  form.append("body", body || "");
+  // @ts-ignore React Native FormData accepts object with uri
+  form.append("image", { uri: image.uri, name: image.name, type: image.type });
+  const { data } = await api.post(`/api/conversations/${cid}/messages/`, form, {
+    headers: { "Content-Type": "multipart/form-data" },
+    timeout: 30000,
+  });
+  return data;
+}
+export async function editMessage(cid: string, msgId: string, body: string) {
+  const { data } = await api.patch(`/api/conversations/${cid}/messages/${msgId}/`, { body });
+  return data;
+}
+export async function deleteMessage(cid: string, msgId: string) {
+  const { data } = await api.delete(`/api/conversations/${cid}/messages/${msgId}/`);
+  return data;
 }
 export async function markRead(cid: string) {
   const { data } = await api.post(`/api/conversations/${cid}/read/`);
@@ -226,6 +245,78 @@ export async function registerPushToken(token: string) {
   return data;
 }
 
+/* ---------- Events ---------- */
+export async function listEvents(params?: Record<string, any>) {
+  const { data } = await api.get("/api/events/", { params });
+  return Array.isArray(data?.results) ? data.results : Array.isArray(data) ? data : [];
+}
+export async function listEventsPaged(params: Record<string, any> | undefined, page: number) {
+  const { data } = await api.get("/api/events/", { params: { ...params, page } });
+  if (Array.isArray(data?.results)) return { results: data.results, hasMore: Boolean(data.next) };
+  return { results: Array.isArray(data) ? data : [], hasMore: false };
+}
+export async function getEvent(id: string) {
+  const { data } = await api.get(`/api/events/${id}/`);
+  return data;
+}
+export async function createEvent(body: any) {
+  const { data } = await api.post("/api/events/", body);
+  return data;
+}
+export async function joinEvent(id: string) {
+  const { data } = await api.post(`/api/events/${id}/join/`);
+  return data;
+}
+export async function leaveEvent(id: string) {
+  const { data } = await api.delete(`/api/events/${id}/join/`);
+  return data;
+}
+export async function updateEvent(id: string, body: Partial<{ title: string; description: string; event_type: string; location: string; virtual_link: string; date: string; max_attendees: number | null }>) {
+  const { data } = await api.patch(`/api/events/${id}/`, body);
+  return data;
+}
+export async function deleteEvent(id: string) {
+  const { data } = await api.delete(`/api/events/${id}/`);
+  return data;
+}
+
+/* ---------- Opportunities ---------- */
+export async function listOpportunities(params?: Record<string, any>) {
+  const { data } = await api.get("/api/opportunities/", { params });
+  return Array.isArray(data?.results) ? data.results : Array.isArray(data) ? data : [];
+}
+export async function listOpportunitiesPaged(params: Record<string, any> | undefined, page: number) {
+  const { data } = await api.get("/api/opportunities/", { params: { ...params, page } });
+  if (Array.isArray(data?.results)) return { results: data.results, hasMore: Boolean(data.next) };
+  return { results: Array.isArray(data) ? data : [], hasMore: false };
+}
+export async function getOpportunity(id: string) {
+  const { data } = await api.get(`/api/opportunities/${id}/`);
+  return data;
+}
+export async function createOpportunity(body: any) {
+  const { data } = await api.post("/api/opportunities/", body);
+  return data;
+}
+export async function updateOpportunity(id: string, body: Partial<{ title: string; description: string; category: string; location: string; is_remote: boolean; url: string; deadline: string | null }>) {
+  const { data } = await api.patch(`/api/opportunities/${id}/`, body);
+  return data;
+}
+export async function deleteOpportunity(id: string) {
+  const { data } = await api.delete(`/api/opportunities/${id}/`);
+  return data;
+}
+
+/* ---------- Groups ---------- */
+export async function createGroup(name: string, memberIds: number[]) {
+  const { data } = await api.post("/api/conversations/groups/", { name, member_ids: memberIds });
+  return data;
+}
+export async function getGroupMembers(groupId: string) {
+  const { data } = await api.get(`/api/conversations/groups/${groupId}/members/`);
+  return data;
+}
+
 /* ---------- Password reset ---------- */
 export async function requestReset(email: string) {
   const { data } = await api.post("/api/auth/password/reset/", { email });
@@ -233,5 +324,15 @@ export async function requestReset(email: string) {
 }
 export async function confirmReset(uid: string, token: string, new_password: string) {
   const { data } = await api.post("/api/auth/password/reset/confirm/", { uid, token, new_password });
+  return data;
+}
+
+/* ---------- Account Management ---------- */
+export async function deleteAccount(password: string) {
+  const { data } = await api.delete("/api/auth/delete-account/", { data: { password } });
+  return data;
+}
+export async function exportData() {
+  const { data } = await api.get("/api/auth/export-data/");
   return data;
 }
