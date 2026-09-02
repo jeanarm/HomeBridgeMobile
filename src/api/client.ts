@@ -1,7 +1,18 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from "axios";
 import * as SecureStore from "expo-secure-store";
+import Constants from "expo-constants";
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL!;
+// In dev, follow the host the JS bundle was loaded from (Metro), so the API
+// keeps working when the Mac changes networks. Production uses the env URL.
+function resolveBaseUrl(): string {
+  if (__DEV__) {
+    const host = Constants.expoConfig?.hostUri?.split(":")[0];
+    if (host) return `http://${host}:8000`;
+  }
+  return process.env.EXPO_PUBLIC_API_URL!;
+}
+
+const BASE_URL = resolveBaseUrl();
 
 export const api = axios.create({
   baseURL: BASE_URL,
